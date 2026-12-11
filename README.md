@@ -20,6 +20,15 @@ health. `kubectl nodes` does that in one command.
 
 ## Install
 
+From crates.io:
+
+```console
+cargo install kubectl-nodes
+kubectl plugin list | grep kubectl-nodes
+```
+
+From a checkout:
+
 ```console
 cargo install --path .
 kubectl plugin list | grep kubectl-nodes

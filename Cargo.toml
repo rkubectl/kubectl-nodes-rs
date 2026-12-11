@@ -5,6 +5,11 @@ edition = "2024"
 rust-version = "1.98"
 description = "A kubectl plugin that inventories classic and DRA resources on Kubernetes nodes"
 license = "Apache-2.0"
+repository = "https://github.com/rkubectl/kubectl-nodes-rs"
+readme = "README.md"
+keywords = ["kubernetes", "kubectl", "dra", "resources", "nodes"]
+categories = ["command-line-utilities", "api-bindings"]
+exclude = ["openspec/**"]
 
 [dependencies]
 kube = "5.3"
