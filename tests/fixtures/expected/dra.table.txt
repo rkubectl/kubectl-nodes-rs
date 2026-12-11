@@ -1,0 +1,16 @@
+ NODE     STATUS   RESOURCE                             CLASS   TOTAL         ALLOCATABLE   UNAVAILABLE   ALLOCATED     FREE          FAULTY   REASON                                                                                                                                                
+ node-a   Ready    pods                                 core    110           110           0             4             106           -        -                                                                                                                                                     
+ node-a   Ready    gpu.example.com/pool-a/gpu-0         dra     memory=80Gi   -             -             memory=80Gi   memory=0      -        -                                                                                                                                                     
+ node-a   Ready    gpu.example.com/pool-a/gpu-1         dra     memory=80Gi   -             -             memory=80Gi   memory=0      Yes      DeviceNotReady: gpu.example.com/pool-a/gpu-1 (ml/bad-gpu): device is unhealthy; BindFailed: gpu.example.com/pool-a/gpu-1 (ml/bad-gpu): binding failed 
+ node-a   Ready    gpu.example.com/pool-a/gpu-2         dra     memory=80Gi   -             -             memory=0      memory=0      Yes      taint gpu.example.com/health: gpu.example.com/pool-a/gpu-2: effect NoSchedule                                                                         
+ node-a   Ready    gpu.example.com/pool-share/share-0   dra     memory=80Gi   -             -             memory=30Gi   memory=50Gi   -        -                                                                                                                                                     
+ node-b   Ready    pods                                 core    110           110           0             1             109           -        -                                                                                                                                                     
+ node-b   Ready    gpu.example.com/pool-b/gpu-b         dra     memory=40Gi   -             -             memory=0      memory=40Gi   -        -                                                                                                                                                     
+
+CLUSTER-WIDE DRA
+ DRIVER            POOL          DEVICE       TOTAL            ALLOCATED        FREE          FAULTY   REASON 
+ net.example.com   pool-shared   shared-nic   bandwidth=100G   bandwidth=100G   bandwidth=0   -        -      
+
+PENDING DRA CLAIMS
+ SCOPE   NAMESPACE   CLAIM     NODE     RESERVED FOR 
+ node    ml          pending   node-a   ml/pending   

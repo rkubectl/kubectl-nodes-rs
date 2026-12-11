@@ -1,0 +1,357 @@
+{
+  "schemaVersion": "v1alpha1",
+  "nodes": [
+    {
+      "name": "node-a",
+      "uid": "node-a-uid",
+      "status": "Ready",
+      "schedulable": true,
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": null,
+          "message": null,
+          "lastTransitionTime": null
+        }
+      ],
+      "faults": [],
+      "resources": [
+        {
+          "name": "pods",
+          "class": "core",
+          "capacity": "110",
+          "allocatable": "110",
+          "unavailable": "0",
+          "allocated": "4",
+          "free": "106",
+          "overcommitted": false,
+          "faulty": false,
+          "faults": []
+        }
+      ],
+      "draDevices": [
+        {
+          "driver": "gpu.example.com",
+          "pool": "pool-a",
+          "name": "gpu-0",
+          "capacity": {
+            "memory": "80Gi"
+          },
+          "allocated": {
+            "memory": "80Gi"
+          },
+          "free": {
+            "memory": "0"
+          },
+          "faultyCapacity": {
+            "memory": "0"
+          },
+          "shareable": false,
+          "attributes": {},
+          "allocations": [
+            {
+              "claim": {
+                "namespace": "ml",
+                "name": "train-gpu",
+                "uid": "claim-train"
+              },
+              "request": "gpu",
+              "shareId": null,
+              "consumed": {
+                "memory": "80Gi"
+              },
+              "pods": [
+                {
+                  "namespace": "ml",
+                  "name": "train",
+                  "uid": "pod-train",
+                  "node": "node-a"
+                }
+              ]
+            }
+          ],
+          "faults": []
+        },
+        {
+          "driver": "gpu.example.com",
+          "pool": "pool-a",
+          "name": "gpu-1",
+          "capacity": {
+            "memory": "80Gi"
+          },
+          "allocated": {
+            "memory": "80Gi"
+          },
+          "free": {
+            "memory": "0"
+          },
+          "faultyCapacity": {
+            "memory": "0"
+          },
+          "shareable": false,
+          "attributes": {},
+          "allocations": [
+            {
+              "claim": {
+                "namespace": "ml",
+                "name": "bad-gpu",
+                "uid": "claim-bad"
+              },
+              "request": "gpu",
+              "shareId": null,
+              "consumed": {
+                "memory": "80Gi"
+              },
+              "pods": [
+                {
+                  "namespace": "ml",
+                  "name": "bad",
+                  "uid": "pod-bad",
+                  "node": "node-a"
+                }
+              ]
+            }
+          ],
+          "faults": [
+            {
+              "scope": "device",
+              "kind": "device-condition",
+              "reason": "DeviceNotReady",
+              "message": "gpu.example.com/pool-a/gpu-1 (ml/bad-gpu): device is unhealthy",
+              "severity": "warning",
+              "detail": {
+                "claim": "ml/bad-gpu",
+                "condition": {
+                  "lastTransitionTime": "2026-12-11T09:00:00Z",
+                  "message": "device is unhealthy",
+                  "reason": "DeviceNotReady",
+                  "status": "False",
+                  "type": "Ready"
+                },
+                "device": "gpu.example.com/pool-a/gpu-1"
+              }
+            },
+            {
+              "scope": "device",
+              "kind": "binding-failure",
+              "reason": "BindFailed",
+              "message": "gpu.example.com/pool-a/gpu-1 (ml/bad-gpu): binding failed",
+              "severity": "warning",
+              "detail": {
+                "claim": "ml/bad-gpu",
+                "condition": {
+                  "lastTransitionTime": "2026-12-11T09:00:00Z",
+                  "message": "binding failed",
+                  "reason": "BindFailed",
+                  "status": "True",
+                  "type": "BindingFailed"
+                },
+                "device": "gpu.example.com/pool-a/gpu-1"
+              }
+            }
+          ]
+        },
+        {
+          "driver": "gpu.example.com",
+          "pool": "pool-a",
+          "name": "gpu-2",
+          "capacity": {
+            "memory": "80Gi"
+          },
+          "allocated": {
+            "memory": "0"
+          },
+          "free": {
+            "memory": "0"
+          },
+          "faultyCapacity": {
+            "memory": "80Gi"
+          },
+          "shareable": false,
+          "attributes": {},
+          "allocations": [],
+          "faults": [
+            {
+              "scope": "device",
+              "kind": "device-taint",
+              "reason": "taint gpu.example.com/health",
+              "message": "gpu.example.com/pool-a/gpu-2: effect NoSchedule",
+              "severity": "warning",
+              "detail": {
+                "device": "gpu.example.com/pool-a/gpu-2",
+                "effect": "NoSchedule",
+                "key": "gpu.example.com/health",
+                "timeAdded": null,
+                "value": "unhealthy"
+              }
+            }
+          ]
+        },
+        {
+          "driver": "gpu.example.com",
+          "pool": "pool-share",
+          "name": "share-0",
+          "capacity": {
+            "memory": "80Gi"
+          },
+          "allocated": {
+            "memory": "30Gi"
+          },
+          "free": {
+            "memory": "50Gi"
+          },
+          "faultyCapacity": {
+            "memory": "0"
+          },
+          "shareable": true,
+          "attributes": {},
+          "allocations": [
+            {
+              "claim": {
+                "namespace": "ml",
+                "name": "share-a",
+                "uid": "claim-share"
+              },
+              "request": "gpu",
+              "shareId": null,
+              "consumed": {
+                "memory": "30Gi"
+              },
+              "pods": [
+                {
+                  "namespace": "ml",
+                  "name": "share",
+                  "uid": "pod-share",
+                  "node": "node-a"
+                }
+              ]
+            }
+          ],
+          "faults": []
+        }
+      ],
+      "pendingClaims": [
+        {
+          "namespace": "ml",
+          "name": "pending",
+          "uid": "claim-pending",
+          "node": "node-a",
+          "reservedFor": [
+            {
+              "namespace": "ml",
+              "name": "pending",
+              "uid": "pod-pending",
+              "node": "node-a"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "node-b",
+      "uid": "node-b-uid",
+      "status": "Ready",
+      "schedulable": true,
+      "conditions": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": null,
+          "message": null,
+          "lastTransitionTime": null
+        }
+      ],
+      "faults": [],
+      "resources": [
+        {
+          "name": "pods",
+          "class": "core",
+          "capacity": "110",
+          "allocatable": "110",
+          "unavailable": "0",
+          "allocated": "1",
+          "free": "109",
+          "overcommitted": false,
+          "faulty": false,
+          "faults": []
+        }
+      ],
+      "draDevices": [
+        {
+          "driver": "gpu.example.com",
+          "pool": "pool-b",
+          "name": "gpu-b",
+          "capacity": {
+            "memory": "40Gi"
+          },
+          "allocated": {
+            "memory": "0"
+          },
+          "free": {
+            "memory": "40Gi"
+          },
+          "faultyCapacity": {
+            "memory": "0"
+          },
+          "shareable": false,
+          "attributes": {},
+          "allocations": [],
+          "faults": []
+        }
+      ],
+      "pendingClaims": []
+    }
+  ],
+  "clusterWide": {
+    "draDevices": [
+      {
+        "driver": "net.example.com",
+        "pool": "pool-shared",
+        "name": "shared-nic",
+        "capacity": {
+          "bandwidth": "100G"
+        },
+        "allocated": {
+          "bandwidth": "100G"
+        },
+        "free": {
+          "bandwidth": "0"
+        },
+        "faultyCapacity": {
+          "bandwidth": "0"
+        },
+        "shareable": false,
+        "attributes": {},
+        "allocations": [
+          {
+            "claim": {
+              "namespace": "ml",
+              "name": "cluster-claim",
+              "uid": "claim-cluster"
+            },
+            "request": "nic",
+            "shareId": null,
+            "consumed": {
+              "bandwidth": "100G"
+            },
+            "pods": [
+              {
+                "namespace": "ml",
+                "name": "cluster-pod",
+                "uid": "pod-cluster",
+                "node": "node-b"
+              }
+            ]
+          }
+        ],
+        "faults": [],
+        "availability": {
+          "kind": "allNodes"
+        }
+      }
+    ],
+    "pendingClaims": []
+  },
+  "warnings": []
+}

@@ -1,0 +1,90 @@
+{
+  "nodes": [
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-a", "uid": "node-a-uid"},
+      "spec": {},
+      "status": {
+        "capacity": {
+          "cpu": "8",
+          "memory": "32Gi",
+          "pods": "110",
+          "nvidia.com/gpu": "4"
+        },
+        "allocatable": {
+          "cpu": "7500m",
+          "memory": "30Gi",
+          "pods": "110",
+          "nvidia.com/gpu": "4"
+        },
+        "conditions": [
+          {"type": "Ready", "status": "True", "reason": "KubeletReady"}
+        ]
+      }
+    }
+  ],
+  "pods": [
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "web", "namespace": "default", "uid": "pod-web"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [
+          {
+            "name": "web",
+            "image": "nginx",
+            "resources": {"requests": {"cpu": "1", "memory": "2Gi"}}
+          }
+        ],
+        "initContainers": [
+          {
+            "name": "init",
+            "image": "busybox",
+            "resources": {"requests": {"cpu": "2", "memory": "1Gi"}}
+          }
+        ]
+      },
+      "status": {"phase": "Running"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "gpu", "namespace": "ml", "uid": "pod-gpu"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [
+          {
+            "name": "train",
+            "image": "train",
+            "resources": {
+              "requests": {
+                "cpu": "500m",
+                "memory": "4Gi",
+                "nvidia.com/gpu": "2"
+              }
+            }
+          }
+        ]
+      },
+      "status": {"phase": "Running"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "done", "namespace": "default", "uid": "pod-done"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [
+          {
+            "name": "job",
+            "image": "job",
+            "resources": {"requests": {"cpu": "1", "nvidia.com/gpu": "1"}}
+          }
+        ]
+      },
+      "status": {"phase": "Succeeded"}
+    }
+  ]
+}

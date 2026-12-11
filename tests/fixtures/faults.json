@@ -1,0 +1,151 @@
+{
+  "nodes": [
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-a", "uid": "node-a"},
+      "status": {
+        "capacity": {"cpu": "4", "memory": "8Gi", "pods": "20"},
+        "allocatable": {"cpu": "4", "memory": "8Gi", "pods": "20"},
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "False",
+            "reason": "KubeletNotReady",
+            "message": "runtime down"
+          },
+          {
+            "type": "MemoryPressure",
+            "status": "True",
+            "reason": "KubeletHasInsufficientMemory"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-b", "uid": "node-b"},
+      "spec": {"unschedulable": true},
+      "status": {
+        "capacity": {"cpu": "4", "memory": "8Gi", "pods": "20"},
+        "allocatable": {"cpu": "4", "memory": "8Gi", "pods": "20"},
+        "conditions": [{"type": "Ready", "status": "True"}]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-c", "uid": "node-c"},
+      "status": {
+        "capacity": {"cpu": "8", "nvidia.com/gpu": "4"},
+        "allocatable": {"cpu": "8", "nvidia.com/gpu": "2"},
+        "conditions": [{"type": "Ready", "status": "True"}]
+      }
+    }
+  ],
+  "pods": [
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "pod-a", "namespace": "ml", "uid": "pod-a"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [
+          {
+            "name": "c",
+            "image": "example",
+            "resources": {"requests": {"cpu": "500m"}}
+          }
+        ],
+        "resourceClaims": [{"name": "gpu", "resourceClaimName": "bad"}]
+      },
+      "status": {"phase": "Running"}
+    }
+  ],
+  "slices": [
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceSlice",
+      "metadata": {"name": "node-a-gpu"},
+      "spec": {
+        "driver": "gpu.example.com",
+        "pool": {"name": "node-a-gpu", "generation": 1, "resourceSliceCount": 1},
+        "nodeName": "node-a",
+        "devices": [
+          {
+            "name": "bad",
+            "capacity": {"memory": {"value": "80Gi"}},
+            "taints": [
+              {
+                "key": "gpu.example.com/health",
+                "value": "unhealthy",
+                "effect": "NoSchedule"
+              }
+            ]
+          },
+          {
+            "name": "benign",
+            "capacity": {"memory": {"value": "80Gi"}},
+            "taints": [{"key": "maintenance", "effect": "None"}]
+          }
+        ]
+      }
+    }
+  ],
+  "claims": [
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "bad", "namespace": "ml", "uid": "claim-bad"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "allocation": {
+          "devices": {
+            "results": [
+              {
+                "driver": "gpu.example.com",
+                "pool": "node-a-gpu",
+                "device": "bad",
+                "request": "gpu",
+                "bindingFailureConditions": ["BindingFailed"]
+              }
+            ]
+          }
+        },
+        "devices": [
+          {
+            "driver": "gpu.example.com",
+            "pool": "node-a-gpu",
+            "device": "bad",
+            "conditions": [
+              {
+                "type": "Ready",
+                "status": "False",
+                "reason": "DeviceNotReady",
+                "message": "device is unhealthy",
+                "lastTransitionTime": "2026-12-11T09:00:00Z"
+              },
+              {
+                "type": "BindingFailed",
+                "status": "True",
+                "reason": "BindFailed",
+                "message": "binding failed",
+                "lastTransitionTime": "2026-12-11T09:00:00Z"
+              }
+            ]
+          }
+        ],
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "pod-a", "uid": "pod-a"}
+        ]
+      }
+    }
+  ]
+}

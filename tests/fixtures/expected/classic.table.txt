@@ -1,0 +1,5 @@
+ NODE     STATUS   RESOURCE         CLASS      TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON 
+ node-a   Ready    cpu              core       8       7500m         500m          2500m       5      -        -      
+ node-a   Ready    memory           core       32Gi    30Gi          2Gi           6Gi         24Gi   -        -      
+ node-a   Ready    pods             core       110     110           0             2           108    -        -      
+ node-a   Ready    nvidia.com/gpu   extended   4       4             0             2           2      -        -      

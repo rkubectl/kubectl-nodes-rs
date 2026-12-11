@@ -1,0 +1,328 @@
+{
+  "nodes": [
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-a", "uid": "node-a-uid"},
+      "status": {
+        "capacity": {"pods": "110"},
+        "allocatable": {"pods": "110"},
+        "conditions": [{"type": "Ready", "status": "True"}]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Node",
+      "metadata": {"name": "node-b", "uid": "node-b-uid"},
+      "status": {
+        "capacity": {"pods": "110"},
+        "allocatable": {"pods": "110"},
+        "conditions": [{"type": "Ready", "status": "True"}]
+      }
+    }
+  ],
+  "pods": [
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "train", "namespace": "ml", "uid": "pod-train"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [{"name": "c", "image": "example"}],
+        "resourceClaims": [{"name": "gpu", "resourceClaimName": "train-gpu"}]
+      },
+      "status": {"phase": "Running"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "bad", "namespace": "ml", "uid": "pod-bad"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [{"name": "c", "image": "example"}],
+        "resourceClaims": [{"name": "gpu", "resourceClaimName": "bad-gpu"}]
+      },
+      "status": {"phase": "Running"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "share", "namespace": "ml", "uid": "pod-share"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [{"name": "c", "image": "example"}],
+        "resourceClaims": [{"name": "gpu", "resourceClaimName": "share-a"}]
+      },
+      "status": {"phase": "Running"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "pending", "namespace": "ml", "uid": "pod-pending"},
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [{"name": "c", "image": "example"}],
+        "resourceClaims": [{"name": "gpu", "resourceClaimName": "pending"}]
+      },
+      "status": {"phase": "Pending"}
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {"name": "cluster-pod", "namespace": "ml", "uid": "pod-cluster"},
+      "spec": {
+        "nodeName": "node-b",
+        "containers": [{"name": "c", "image": "example"}],
+        "resourceClaims": [{"name": "nic", "resourceClaimName": "cluster-claim"}]
+      },
+      "status": {"phase": "Running"}
+    }
+  ],
+  "slices": [
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceSlice",
+      "metadata": {"name": "pool-a"},
+      "spec": {
+        "driver": "gpu.example.com",
+        "pool": {"name": "pool-a", "generation": 1, "resourceSliceCount": 1},
+        "nodeName": "node-a",
+        "devices": [
+          {"name": "gpu-0", "capacity": {"memory": {"value": "80Gi"}}},
+          {
+            "name": "gpu-1",
+            "capacity": {"memory": {"value": "80Gi"}}
+          },
+          {
+            "name": "gpu-2",
+            "capacity": {"memory": {"value": "80Gi"}},
+            "taints": [
+              {
+                "key": "gpu.example.com/health",
+                "value": "unhealthy",
+                "effect": "NoSchedule"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceSlice",
+      "metadata": {"name": "pool-share"},
+      "spec": {
+        "driver": "gpu.example.com",
+        "pool": {"name": "pool-share", "generation": 1, "resourceSliceCount": 1},
+        "nodeName": "node-a",
+        "devices": [
+          {
+            "name": "share-0",
+            "allowMultipleAllocations": true,
+            "capacity": {"memory": {"value": "80Gi"}}
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceSlice",
+      "metadata": {"name": "pool-b"},
+      "spec": {
+        "driver": "gpu.example.com",
+        "pool": {"name": "pool-b", "generation": 1, "resourceSliceCount": 1},
+        "nodeName": "node-b",
+        "devices": [{"name": "gpu-b", "capacity": {"memory": {"value": "40Gi"}}}]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceSlice",
+      "metadata": {"name": "pool-shared"},
+      "spec": {
+        "driver": "net.example.com",
+        "pool": {"name": "pool-shared", "generation": 1, "resourceSliceCount": 1},
+        "allNodes": true,
+        "devices": [
+          {"name": "shared-nic", "capacity": {"bandwidth": {"value": "100G"}}}
+        ]
+      }
+    }
+  ],
+  "claims": [
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "train-gpu", "namespace": "ml", "uid": "claim-train"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "allocation": {
+          "devices": {
+            "results": [
+              {
+                "driver": "gpu.example.com",
+                "pool": "pool-a",
+                "device": "gpu-0",
+                "request": "gpu"
+              }
+            ]
+          }
+        },
+        "devices": [
+          {
+            "driver": "gpu.example.com",
+            "pool": "pool-a",
+            "device": "gpu-0",
+            "conditions": [
+              {
+                "type": "Ready",
+                "status": "True",
+                "reason": "Ready",
+                "message": "device ready",
+                "lastTransitionTime": "2026-12-11T09:00:00Z"
+              }
+            ]
+          }
+        ],
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "train", "uid": "pod-train"}
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "bad-gpu", "namespace": "ml", "uid": "claim-bad"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "allocation": {
+          "devices": {
+            "results": [
+              {
+                "driver": "gpu.example.com",
+                "pool": "pool-a",
+                "device": "gpu-1",
+                "request": "gpu",
+                "bindingFailureConditions": ["BindingFailed"]
+              }
+            ]
+          }
+        },
+        "devices": [
+          {
+            "driver": "gpu.example.com",
+            "pool": "pool-a",
+            "device": "gpu-1",
+            "conditions": [
+              {
+                "type": "Ready",
+                "status": "False",
+                "reason": "DeviceNotReady",
+                "message": "device is unhealthy",
+                "lastTransitionTime": "2026-12-11T09:00:00Z"
+              },
+              {
+                "type": "BindingFailed",
+                "status": "True",
+                "reason": "BindFailed",
+                "message": "binding failed",
+                "lastTransitionTime": "2026-12-11T09:00:00Z"
+              }
+            ]
+          }
+        ],
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "bad", "uid": "pod-bad"}
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "share-a", "namespace": "ml", "uid": "claim-share"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "allocation": {
+          "devices": {
+            "results": [
+              {
+                "driver": "gpu.example.com",
+                "pool": "pool-share",
+                "device": "share-0",
+                "request": "gpu",
+                "consumedCapacity": {"memory": "30Gi"}
+              }
+            ]
+          }
+        },
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "share", "uid": "pod-share"}
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "pending", "namespace": "ml", "uid": "claim-pending"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "pending", "uid": "pod-pending"}
+        ]
+      }
+    },
+    {
+      "apiVersion": "resource.k8s.io/v1",
+      "kind": "ResourceClaim",
+      "metadata": {"name": "cluster-claim", "namespace": "ml", "uid": "claim-cluster"},
+      "spec": {
+        "devices": {
+          "requests": [
+            {"name": "nic", "exactly": {"deviceClassName": "nic", "count": 1}}
+          ]
+        }
+      },
+      "status": {
+        "allocation": {
+          "devices": {
+            "results": [
+              {
+                "driver": "net.example.com",
+                "pool": "pool-shared",
+                "device": "shared-nic",
+                "request": "nic"
+              }
+            ]
+          }
+        },
+        "reservedFor": [
+          {"apiGroup": "", "resource": "pods", "name": "cluster-pod", "uid": "pod-cluster"}
+        ]
+      }
+    }
+  ]
+}
