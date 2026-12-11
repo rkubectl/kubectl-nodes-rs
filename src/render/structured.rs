@@ -1,12 +1,11 @@
 //! JSON and YAML serialization of the normalized inventory.
 
-use crate::error::{Error, Result};
-use crate::model::Inventory;
+use super::*;
 
 /// Serialize the inventory as pretty JSON with a trailing newline.
 pub fn json(inventory: &Inventory) -> Result<String> {
-    let mut text = serde_json::to_string_pretty(inventory)
-        .map_err(|error| Error::Render(error.to_string()))?;
+    let mut text =
+        json::to_string_pretty(inventory).map_err(|error| Error::Render(error.to_string()))?;
     text.push('\n');
     Ok(text)
 }
@@ -24,7 +23,6 @@ pub fn yaml(inventory: &Inventory) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ClusterWide, NodeInventory};
 
     fn minimal() -> Inventory {
         Inventory::new(
@@ -48,7 +46,7 @@ mod tests {
     fn json_round_trips() {
         let inventory = minimal();
         let text = json(&inventory).expect("json");
-        let parsed: Inventory = serde_json::from_str(&text).expect("parse json");
+        let parsed: Inventory = json::from_str(&text).expect("parse json");
         assert_eq!(parsed, inventory);
         assert!(text.contains("\"schemaVersion\""));
     }

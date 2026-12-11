@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use k8s_openapi::api::core::v1::{Node, Pod};
 use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
 use kubectl_nodes::analyze;
@@ -5,7 +7,7 @@ use kubectl_nodes::collect::Collected;
 use kubectl_nodes::model::{ClusterWide, Inventory};
 use kubectl_nodes::render::{structured, table};
 use serde::Deserialize;
-use std::path::Path;
+use serde_json as json;
 
 #[derive(Debug, Deserialize)]
 struct Fixture {
@@ -20,7 +22,7 @@ struct Fixture {
 
 fn load(name: &str) -> Inventory {
     let text = std::fs::read_to_string(format!("tests/fixtures/{name}.json")).expect("fixture");
-    let fixture: Fixture = serde_json::from_str(&text).expect("parse fixture");
+    let fixture: Fixture = json::from_str(&text).expect("parse fixture");
     analyze(
         Collected {
             nodes: fixture.nodes,

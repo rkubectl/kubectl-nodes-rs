@@ -1,28 +1,30 @@
-use k8s_openapi::api::core::v1::{Node, Pod};
-use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
+use k8s_openapi::api::core::v1 as corev1;
+use k8s_openapi::api::resource::v1 as resourcev1;
+use k8s_quantity::Quantity;
 use kubectl_nodes::analyze;
 use kubectl_nodes::collect::Collected;
 use kubectl_nodes::model::{FaultKind, FaultScope, Inventory, ResourceClass};
-use kubectl_nodes::quantity::{self, Quantity};
+use kubectl_nodes::quantity;
 use serde::Deserialize;
+use serde_json as json;
 
 #[derive(Debug, Deserialize)]
 struct ClassicFixture {
-    nodes: Vec<Node>,
-    pods: Vec<Pod>,
+    nodes: Vec<corev1::Node>,
+    pods: Vec<corev1::Pod>,
 }
 
 #[derive(Debug, Deserialize)]
 struct DraFixture {
-    nodes: Vec<Node>,
-    pods: Vec<Pod>,
-    slices: Vec<ResourceSlice>,
-    claims: Vec<ResourceClaim>,
+    nodes: Vec<corev1::Node>,
+    pods: Vec<corev1::Pod>,
+    slices: Vec<resourcev1::ResourceSlice>,
+    claims: Vec<resourcev1::ResourceClaim>,
 }
 
 fn classic_inventory() -> Inventory {
     let fixture: ClassicFixture =
-        serde_json::from_str(include_str!("fixtures/classic.json")).expect("classic fixture");
+        json::from_str(include_str!("fixtures/classic.json")).expect("classic fixture");
     analyze(
         Collected {
             nodes: fixture.nodes,
@@ -36,7 +38,7 @@ fn classic_inventory() -> Inventory {
 
 fn dra_inventory() -> Inventory {
     let fixture: DraFixture =
-        serde_json::from_str(include_str!("fixtures/dra.json")).expect("dra fixture");
+        json::from_str(include_str!("fixtures/dra.json")).expect("dra fixture");
     analyze(
         Collected {
             nodes: fixture.nodes,
@@ -52,7 +54,7 @@ fn dra_inventory() -> Inventory {
 
 fn faults_inventory() -> Inventory {
     let fixture: DraFixture =
-        serde_json::from_str(include_str!("fixtures/faults.json")).expect("faults fixture");
+        json::from_str(include_str!("fixtures/faults.json")).expect("faults fixture");
     analyze(
         Collected {
             nodes: fixture.nodes,
@@ -267,16 +269,16 @@ fn fault_fixture_attributes_node_and_device_faults_once() {
 #[test]
 fn quantity_strings_are_canonical_in_fixture_output() {
     let inventory = dra_inventory();
-    let json = serde_json::to_string(&inventory).expect("json");
+    let json = json::to_string(&inventory).expect("json");
     assert!(json.contains("\"1536Mi\"") || json.contains("\"80Gi\""));
-    let parsed: Inventory = serde_json::from_str(&json).expect("round trip");
+    let parsed: Inventory = json::from_str(&json).expect("round trip");
     assert_eq!(parsed, inventory);
 }
 
 #[test]
 fn selected_nodes_limit_dra_and_classic_output() {
     let fixture: ClassicFixture =
-        serde_json::from_str(include_str!("fixtures/classic.json")).expect("fixture");
+        json::from_str(include_str!("fixtures/classic.json")).expect("fixture");
     let inventory = analyze(
         Collected {
             nodes: fixture.nodes,

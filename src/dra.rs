@@ -1,26 +1,13 @@
 //! Dynamic Resource Allocation inventory and claim correlation.
 
-use crate::error::Result;
-use crate::faults;
-use crate::model::{
-    Availability, AvailabilityKind, DraAllocation, DraDevice, Fault, FaultKind, ObjectRef,
-    PendingClaim, PodRef, Severity, Warning,
-};
-use crate::quantity::{self, Quantity};
-use k8s_openapi::api::core::v1::{Node, Pod};
-use k8s_openapi::api::resource::v1::{
-    Device, DeviceAttribute, DeviceTaint, ResourceClaim, ResourceClaimStatus, ResourceSlice,
-};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use super::*;
 
 #[derive(Debug, Clone, Default)]
 pub struct DraInventory {
     pub by_node: BTreeMap<String, Vec<DraDevice>>,
     pub cluster: Vec<DraDevice>,
-    pub pending_by_node: BTreeMap<String, Vec<PendingClaim>>,
-    pub pending_cluster: Vec<PendingClaim>,
+    pub pending_by_node: BTreeMap<String, Vec<model::PendingClaim>>,
+    pub pending_cluster: Vec<model::PendingClaim>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,16 +34,16 @@ impl DeviceKey {
 #[derive(Debug, Clone)]
 enum DeviceScope {
     Node(String),
-    Cluster(Availability),
+    Cluster(model::Availability),
 }
 
 #[derive(Debug, Clone)]
 struct IndexedDevice {
     key: DeviceKey,
     capacity: BTreeMap<String, Quantity>,
-    attributes: BTreeMap<String, Value>,
+    attributes: BTreeMap<String, json::Value>,
     shareable: bool,
-    taints: Vec<DeviceTaint>,
+    taints: Vec<resourcev1::DeviceTaint>,
     scope: DeviceScope,
     unit: bool,
 }
@@ -65,11 +52,11 @@ type StatusKey = (String, String, String, Option<String>);
 
 /// Build the DRA portion of the inventory from slices, claims, and pods.
 pub fn analyze(
-    nodes: &[Node],
-    pods: &[Pod],
-    slices: &[ResourceSlice],
-    claims: &[ResourceClaim],
-    warnings: &mut Vec<Warning>,
+    nodes: &[corev1::Node],
+    pods: &[corev1::Pod],
+    slices: &[resourcev1::ResourceSlice],
+    claims: &[resourcev1::ResourceClaim],
+    warnings: &mut Vec<model::Warning>,
 ) -> Result<DraInventory> {
     let selected: BTreeSet<String> = nodes
         .iter()
@@ -77,13 +64,13 @@ pub fn analyze(
         .collect();
 
     let indexed = index_slices(slices, warnings)?;
-    let pods_by_uid: BTreeMap<String, PodRef> = pods
+    let pods_by_uid: BTreeMap<String, model::PodRef> = pods
         .iter()
         .filter_map(pod_ref)
         .map(|pod| (pod.uid.clone(), pod))
         .collect();
 
-    let mut references: BTreeMap<(String, String), Vec<PodRef>> = BTreeMap::new();
+    let mut references: BTreeMap<(String, String), Vec<model::PodRef>> = BTreeMap::new();
     for pod in pods {
         let Some(pod_ref) = pod_ref(pod) else {
             continue;
@@ -114,9 +101,9 @@ pub fn analyze(
         }
     }
 
-    let mut allocations: BTreeMap<DeviceKey, Vec<DraAllocation>> = BTreeMap::new();
+    let mut allocations: BTreeMap<DeviceKey, Vec<model::DraAllocation>> = BTreeMap::new();
     let mut claim_faults: BTreeMap<DeviceKey, Vec<Fault>> = BTreeMap::new();
-    let mut pending_by_node: BTreeMap<String, Vec<PendingClaim>> = BTreeMap::new();
+    let mut pending_by_node: BTreeMap<String, Vec<model::PendingClaim>> = BTreeMap::new();
     let mut pending_cluster = Vec::new();
 
     for claim in claims {
@@ -129,7 +116,7 @@ pub fn analyze(
         };
         let name = claim.metadata.name.clone().unwrap_or_default();
         let uid = claim.metadata.uid.clone().unwrap_or_default();
-        let claim_ref = ObjectRef {
+        let claim_ref = model::ObjectRef {
             namespace: namespace.clone(),
             name: name.clone(),
             uid: uid.clone(),
@@ -222,7 +209,7 @@ pub fn analyze(
             }
 
             let consumed = consumed_capacity(device, result, warnings)?;
-            let allocation = DraAllocation {
+            let allocation = model::DraAllocation {
                 claim: claim_ref.clone(),
                 request: result.request.clone(),
                 share_id: result.share_id.clone(),
@@ -247,7 +234,7 @@ pub fn analyze(
                         &key.label(),
                         &format!("{namespace}/{name}"),
                         ready,
-                        FaultKind::DeviceCondition,
+                        model::FaultKind::DeviceCondition,
                     ));
                 }
                 for failure in result
@@ -263,7 +250,7 @@ pub fn analyze(
                             &key.label(),
                             &format!("{namespace}/{name}"),
                             condition,
-                            FaultKind::BindingFailure,
+                            model::FaultKind::BindingFailure,
                         ));
                     }
                 }
@@ -347,8 +334,8 @@ pub fn analyze(
     Ok(inventory)
 }
 
-fn pod_ref(pod: &Pod) -> Option<PodRef> {
-    Some(PodRef {
+fn pod_ref(pod: &corev1::Pod) -> Option<model::PodRef> {
+    Some(model::PodRef {
         namespace: pod.metadata.namespace.clone()?,
         name: pod.metadata.name.clone()?,
         uid: pod.metadata.uid.clone().unwrap_or_default(),
@@ -356,8 +343,8 @@ fn pod_ref(pod: &Pod) -> Option<PodRef> {
     })
 }
 
-fn unique_pods(pods: Vec<PodRef>) -> Vec<PodRef> {
-    let mut by_uid: BTreeMap<String, PodRef> = BTreeMap::new();
+fn unique_pods(pods: Vec<model::PodRef>) -> Vec<model::PodRef> {
+    let mut by_uid: BTreeMap<String, model::PodRef> = BTreeMap::new();
     for pod in pods {
         by_uid.entry(pod.uid.clone()).or_insert(pod);
     }
@@ -366,7 +353,7 @@ fn unique_pods(pods: Vec<PodRef>) -> Vec<PodRef> {
     pods
 }
 
-fn unique_node(pods: &[PodRef]) -> Option<String> {
+fn unique_node(pods: &[model::PodRef]) -> Option<String> {
     let mut nodes = pods.iter().filter_map(|pod| pod.node.clone());
     let first = nodes.next()?;
     if nodes.all(|node| node == first) {
@@ -377,14 +364,14 @@ fn unique_node(pods: &[PodRef]) -> Option<String> {
 }
 
 fn push_pending(
-    by_node: &mut BTreeMap<String, Vec<PendingClaim>>,
-    cluster: &mut Vec<PendingClaim>,
+    by_node: &mut BTreeMap<String, Vec<model::PendingClaim>>,
+    cluster: &mut Vec<model::PendingClaim>,
     selected: &BTreeSet<String>,
-    claim: ObjectRef,
-    consumers: Vec<PodRef>,
+    claim: model::ObjectRef,
+    consumers: Vec<model::PodRef>,
 ) {
     let node = unique_node(&consumers);
-    let pending = PendingClaim {
+    let pending = model::PendingClaim {
         namespace: claim.namespace,
         name: claim.name,
         uid: claim.uid,
@@ -400,7 +387,9 @@ fn push_pending(
     }
 }
 
-fn status_conditions(status: &ResourceClaimStatus) -> BTreeMap<StatusKey, Vec<Condition>> {
+fn status_conditions(
+    status: &resourcev1::ResourceClaimStatus,
+) -> BTreeMap<StatusKey, Vec<metav1::Condition>> {
     let mut map = BTreeMap::new();
     for device in status.devices.as_deref().unwrap_or_default() {
         map.insert(
@@ -419,7 +408,7 @@ fn status_conditions(status: &ResourceClaimStatus) -> BTreeMap<StatusKey, Vec<Co
 fn consumed_capacity(
     device: &IndexedDevice,
     result: &k8s_openapi::api::resource::v1::DeviceRequestAllocationResult,
-    warnings: &mut Vec<Warning>,
+    warnings: &mut Vec<model::Warning>,
 ) -> Result<BTreeMap<String, Quantity>> {
     if device.unit {
         return Ok(BTreeMap::from([("count".to_string(), Quantity::from(1))]));
@@ -453,8 +442,8 @@ fn consumed_capacity(
 
 fn allocated_capacity(
     device: &IndexedDevice,
-    allocations: &[DraAllocation],
-    warnings: &mut Vec<Warning>,
+    allocations: &[model::DraAllocation],
+    warnings: &mut Vec<model::Warning>,
 ) -> Result<BTreeMap<String, Quantity>> {
     let mut allocated: BTreeMap<String, Quantity> = device
         .capacity
@@ -497,7 +486,7 @@ fn free_capacity(
     device: &IndexedDevice,
     allocated: &BTreeMap<String, Quantity>,
     faulty: bool,
-    warnings: &mut Vec<Warning>,
+    warnings: &mut Vec<model::Warning>,
 ) -> Result<(BTreeMap<String, Quantity>, BTreeMap<String, Quantity>)> {
     let mut free = BTreeMap::new();
     let mut faulty_capacity = BTreeMap::new();
@@ -538,12 +527,12 @@ fn taint_faults(device: &IndexedDevice) -> Vec<Fault> {
         .iter()
         .filter(|taint| matches!(taint.effect.as_str(), "NoSchedule" | "NoExecute"))
         .map(|taint| Fault {
-            scope: crate::model::FaultScope::Device,
-            kind: FaultKind::DeviceTaint,
+            scope: model::FaultScope::Device,
+            kind: model::FaultKind::DeviceTaint,
             reason: Some(format!("taint {}", taint.key)),
             message: Some(format!("{}: effect {}", device.key.label(), taint.effect)),
-            severity: Severity::Warning,
-            detail: Some(json!({
+            severity: model::Severity::Warning,
+            detail: Some(json::json!({
                 "device": device.key.label(),
                 "key": taint.key,
                 "value": taint.value,
@@ -555,10 +544,10 @@ fn taint_faults(device: &IndexedDevice) -> Vec<Fault> {
 }
 
 fn index_slices(
-    slices: &[ResourceSlice],
-    warnings: &mut Vec<Warning>,
+    slices: &[resourcev1::ResourceSlice],
+    warnings: &mut Vec<model::Warning>,
 ) -> Result<BTreeMap<DeviceKey, IndexedDevice>> {
-    let mut groups: BTreeMap<(String, String), Vec<&ResourceSlice>> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, String), Vec<&resourcev1::ResourceSlice>> = BTreeMap::new();
     for slice in slices {
         groups
             .entry((slice.spec.driver.clone(), slice.spec.pool.name.clone()))
@@ -573,7 +562,7 @@ fn index_slices(
             .map(|slice| slice.spec.pool.generation)
             .max()
             .unwrap_or_default();
-        let mut current: Vec<&ResourceSlice> = group
+        let mut current: Vec<&resourcev1::ResourceSlice> = group
             .into_iter()
             .filter(|slice| slice.spec.pool.generation == generation)
             .collect();
@@ -656,9 +645,9 @@ fn index_slices(
 }
 
 fn resolve_scope(
-    slice: &ResourceSlice,
-    device: &Device,
-    warnings: &mut Vec<Warning>,
+    slice: &resourcev1::ResourceSlice,
+    device: &resourcev1::Device,
+    warnings: &mut Vec<model::Warning>,
 ) -> DeviceScope {
     if let Some(node) = slice
         .spec
@@ -673,28 +662,28 @@ fn resolve_scope(
             return DeviceScope::Node(node.to_string());
         }
         if device.all_nodes == Some(true) {
-            return DeviceScope::Cluster(Availability {
-                kind: AvailabilityKind::AllNodes,
+            return DeviceScope::Cluster(model::Availability {
+                kind: model::AvailabilityKind::AllNodes,
                 selector: None,
             });
         }
         if let Some(selector) = &device.node_selector {
-            return DeviceScope::Cluster(Availability {
-                kind: AvailabilityKind::NodeSelector,
-                selector: serde_json::to_value(selector).ok(),
+            return DeviceScope::Cluster(model::Availability {
+                kind: model::AvailabilityKind::NodeSelector,
+                selector: json::to_value(selector).ok(),
             });
         }
     }
     if slice.spec.all_nodes == Some(true) {
-        return DeviceScope::Cluster(Availability {
-            kind: AvailabilityKind::AllNodes,
+        return DeviceScope::Cluster(model::Availability {
+            kind: model::AvailabilityKind::AllNodes,
             selector: None,
         });
     }
     if let Some(selector) = &slice.spec.node_selector {
-        return DeviceScope::Cluster(Availability {
-            kind: AvailabilityKind::NodeSelector,
-            selector: serde_json::to_value(selector).ok(),
+        return DeviceScope::Cluster(model::Availability {
+            kind: model::AvailabilityKind::NodeSelector,
+            selector: json::to_value(selector).ok(),
         });
     }
 
@@ -705,13 +694,16 @@ fn resolve_scope(
             slice.spec.driver, device.name
         ),
     ));
-    DeviceScope::Cluster(Availability {
-        kind: AvailabilityKind::Unattributed,
+    DeviceScope::Cluster(model::Availability {
+        kind: model::AvailabilityKind::Unattributed,
         selector: None,
     })
 }
 
-fn capacity_map(device: &Device, key: &DeviceKey) -> Result<(BTreeMap<String, Quantity>, bool)> {
+fn capacity_map(
+    device: &resourcev1::Device,
+    key: &DeviceKey,
+) -> Result<(BTreeMap<String, Quantity>, bool)> {
     let mut map = BTreeMap::new();
     for (name, capacity) in device.capacity.as_ref().into_iter().flatten() {
         map.insert(
@@ -729,7 +721,7 @@ fn capacity_map(device: &Device, key: &DeviceKey) -> Result<(BTreeMap<String, Qu
     Ok((map, false))
 }
 
-fn attributes(device: &Device) -> BTreeMap<String, Value> {
+fn attributes(device: &resourcev1::Device) -> BTreeMap<String, json::Value> {
     device
         .attributes
         .as_ref()
@@ -739,30 +731,30 @@ fn attributes(device: &Device) -> BTreeMap<String, Value> {
         .collect()
 }
 
-fn attribute_value(attribute: &DeviceAttribute) -> Option<Value> {
+fn attribute_value(attribute: &resourcev1::DeviceAttribute) -> Option<json::Value> {
     if let Some(value) = attribute.bool {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.bools {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = attribute.int {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.ints {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.string {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.strings {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.version {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     if let Some(value) = &attribute.versions {
-        return Some(json!(value));
+        return Some(json::json!(value));
     }
     None
 }
@@ -770,11 +762,9 @@ fn attribute_value(attribute: &DeviceAttribute) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::FaultKind;
-    use serde_json::json;
 
-    fn node(name: &str) -> Node {
-        serde_json::from_value(json!({
+    fn node(name: &str) -> corev1::Node {
+        json::from_value(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": name},
@@ -783,15 +773,20 @@ mod tests {
         .expect("node")
     }
 
-    fn pod(name: &str, node_name: &str, claim: Option<&str>, template: Option<&str>) -> Pod {
-        let mut spec = json!({
+    fn pod(
+        name: &str,
+        node_name: &str,
+        claim: Option<&str>,
+        template: Option<&str>,
+    ) -> corev1::Pod {
+        let mut spec = json::json!({
             "containers": [{"name": "c", "image": "example"}],
             "nodeName": node_name
         });
         if let Some(claim) = claim {
-            spec["resourceClaims"] = json!([{"name": "gpu", "resourceClaimName": claim}]);
+            spec["resourceClaims"] = json::json!([{"name": "gpu", "resourceClaimName": claim}]);
         }
-        let mut value = json!({
+        let mut value = json::json!({
             "apiVersion": "v1",
             "kind": "Pod",
             "metadata": {"name": name, "namespace": "default", "uid": name},
@@ -800,9 +795,9 @@ mod tests {
         });
         if let Some(template) = template {
             value["status"]["resourceClaimStatuses"] =
-                json!([{"name": "gpu", "resourceClaimName": template}]);
+                json::json!([{"name": "gpu", "resourceClaimName": template}]);
         }
-        serde_json::from_value(value).expect("pod")
+        json::from_value(value).expect("pod")
     }
 
     fn slice(
@@ -811,20 +806,20 @@ mod tests {
         count: i64,
         node_name: Option<&str>,
         all_nodes: bool,
-        devices: serde_json::Value,
-    ) -> ResourceSlice {
-        let mut spec = json!({
+        devices: json::Value,
+    ) -> resourcev1::ResourceSlice {
+        let mut spec = json::json!({
             "driver": "gpu.example.com",
             "pool": {"name": "pool", "generation": generation, "resourceSliceCount": count},
             "devices": devices
         });
         if let Some(node_name) = node_name {
-            spec["nodeName"] = json!(node_name);
+            spec["nodeName"] = json::json!(node_name);
         }
         if all_nodes {
-            spec["allNodes"] = json!(true);
+            spec["allNodes"] = json::json!(true);
         }
-        serde_json::from_value(json!({
+        json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceSlice",
             "metadata": {"name": name},
@@ -833,19 +828,24 @@ mod tests {
         .expect("slice")
     }
 
-    fn device(name: &str, memory: &str) -> serde_json::Value {
-        json!({"name": name, "capacity": {"memory": {"value": memory}}})
+    fn device(name: &str, memory: &str) -> json::Value {
+        json::json!({"name": name, "capacity": {"memory": {"value": memory}}})
     }
 
-    fn claim(name: &str, allocation: bool, pod_name: &str, shareable: bool) -> ResourceClaim {
-        let mut value = json!({
+    fn claim(
+        name: &str,
+        allocation: bool,
+        pod_name: &str,
+        shareable: bool,
+    ) -> resourcev1::ResourceClaim {
+        let mut value = json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": name, "namespace": "default", "uid": name},
             "spec": {"devices": {"requests": [{"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}]}}
         });
         if allocation {
-            value["status"] = json!({
+            value["status"] = json::json!({
                 "allocation": {"devices": {"results": [{
                     "driver": "gpu.example.com",
                     "pool": "pool",
@@ -856,10 +856,10 @@ mod tests {
             });
             if shareable {
                 value["status"]["allocation"]["devices"]["results"][0]["consumedCapacity"] =
-                    json!({"memory": "40Gi"});
+                    json::json!({"memory": "40Gi"});
             }
         }
-        serde_json::from_value(value).expect("claim")
+        json::from_value(value).expect("claim")
     }
 
     #[test]
@@ -872,7 +872,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
         let claims = vec![claim("claim-a", true, "p1", false)];
         let mut warnings = Vec::new();
@@ -896,7 +896,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("old", "1Gi")]),
+            json::json!([device("old", "1Gi")]),
         );
         let new = slice(
             "new",
@@ -904,7 +904,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("new", "2Gi")]),
+            json::json!([device("new", "2Gi")]),
         );
         let mut warnings = Vec::new();
         let inventory = analyze(&nodes, &[], &[old, new], &[], &mut warnings).unwrap();
@@ -917,7 +917,7 @@ mod tests {
             2,
             Some("node-a"),
             false,
-            json!([device("partial", "1Gi")]),
+            json::json!([device("partial", "1Gi")]),
         );
         let mut warnings = Vec::new();
         let inventory = analyze(&nodes, &[], &[incomplete], &[], &mut warnings).unwrap();
@@ -932,8 +932,15 @@ mod tests {
     #[test]
     fn cluster_wide_and_per_device_scopes_are_separated() {
         let nodes = vec![node("node-a"), node("node-b")];
-        let all = slice("all", 1, 1, None, true, json!([device("shared", "10Gi")]));
-        let per_device: ResourceSlice = serde_json::from_value(json!({
+        let all = slice(
+            "all",
+            1,
+            1,
+            None,
+            true,
+            json::json!([device("shared", "10Gi")]),
+        );
+        let per_device: resourcev1::ResourceSlice = json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceSlice",
             "metadata": {"name": "per-device"},
@@ -962,7 +969,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
         let claims = vec![claim("generated-claim", true, "p1", false)];
         let inventory = analyze(&nodes, &pods, &slices, &claims, &mut Vec::new()).unwrap();
@@ -982,7 +989,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
         let claims = vec![claim("claim-a", false, "p1", false)];
         let inventory = analyze(&nodes, &pods, &slices, &claims, &mut Vec::new()).unwrap();
@@ -1003,7 +1010,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([
+            json::json!([
                 {"name": "gpu-0", "allowMultipleAllocations": true, "capacity": {"memory": {"value": "80Gi"}}}
             ]),
         );
@@ -1023,7 +1030,7 @@ mod tests {
     #[test]
     fn taints_and_none_taints_affect_fault_and_free_capacity() {
         let nodes = vec![node("node-a")];
-        let devices = json!([
+        let devices = json::json!([
             {
                 "name": "bad",
                 "capacity": {"memory": {"value": "80Gi"}},
@@ -1051,7 +1058,7 @@ mod tests {
             by_name["bad"]
                 .faults
                 .iter()
-                .any(|fault| fault.kind == FaultKind::DeviceTaint)
+                .any(|fault| fault.kind == model::FaultKind::DeviceTaint)
         );
         assert_eq!(by_name["bad"].free["memory"].to_string(), "0");
         assert_eq!(by_name["bad"].faulty_capacity["memory"].to_string(), "80Gi");
@@ -1069,9 +1076,9 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
-        let mut value = json!({
+        let mut value = json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": "claim-a", "namespace": "default", "uid": "claim-a"},
@@ -1096,15 +1103,15 @@ mod tests {
                 "reservedFor": [{"apiGroup": "", "resource": "pods", "name": "p1", "uid": "p1"}]
             }
         });
-        let claim: ResourceClaim = serde_json::from_value(value.take()).unwrap();
+        let claim: resourcev1::ResourceClaim = json::from_value(value.take()).unwrap();
         let inventory = analyze(&nodes, &pods, &slices, &[claim], &mut Vec::new()).unwrap();
         let kinds: BTreeSet<_> = inventory.by_node["node-a"][0]
             .faults
             .iter()
             .map(|fault| fault.kind)
             .collect();
-        assert!(kinds.contains(&FaultKind::DeviceCondition));
-        assert!(kinds.contains(&FaultKind::BindingFailure));
+        assert!(kinds.contains(&model::FaultKind::DeviceCondition));
+        assert!(kinds.contains(&model::FaultKind::BindingFailure));
     }
 
     #[test]
@@ -1117,7 +1124,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
         let claims = vec![claim("claim-a", true, "p1", false)];
         let inventory = analyze(&nodes, &pods, &slices, &claims, &mut Vec::new()).unwrap();
@@ -1136,7 +1143,7 @@ mod tests {
             2,
             Some("node-a"),
             false,
-            json!([device("dup", "1Gi")]),
+            json::json!([device("dup", "1Gi")]),
         );
         let second = slice(
             "b",
@@ -1144,9 +1151,9 @@ mod tests {
             2,
             Some("node-a"),
             false,
-            json!([device("dup", "2Gi")]),
+            json::json!([device("dup", "2Gi")]),
         );
-        let counters: ResourceSlice = serde_json::from_value(json!({
+        let counters: resourcev1::ResourceSlice = json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceSlice",
             "metadata": {"name": "counters"},
@@ -1183,7 +1190,7 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([{"name": "gpu-0"}]),
+            json::json!([{"name": "gpu-0"}]),
         )];
         let claims = vec![claim("claim-a", true, "p1", false)];
         let inventory = analyze(&nodes, &pods, &slices, &claims, &mut Vec::new()).unwrap();
@@ -1203,11 +1210,11 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([
+            json::json!([
                 {"name": "gpu-0", "allowMultipleAllocations": true, "capacity": {"memory": {"value": "10Gi"}}}
             ]),
         )];
-        let claim: ResourceClaim = serde_json::from_value(json!({
+        let claim: resourcev1::ResourceClaim = json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": "claim-a", "namespace": "default", "uid": "claim-a"},
@@ -1246,9 +1253,9 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
-        let claim: ResourceClaim = serde_json::from_value(json!({
+        let claim: resourcev1::ResourceClaim = json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": "orphan", "namespace": "default", "uid": "orphan"},
@@ -1286,9 +1293,9 @@ mod tests {
             1,
             Some("node-a"),
             false,
-            json!([device("gpu-0", "80Gi")]),
+            json::json!([device("gpu-0", "80Gi")]),
         )];
-        let claim: ResourceClaim = serde_json::from_value(json!({
+        let claim: resourcev1::ResourceClaim = json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": "claim-a", "namespace": "default", "uid": "claim-a"},

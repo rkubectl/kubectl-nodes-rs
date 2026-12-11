@@ -3,11 +3,10 @@
 //! `k8s_quantity::Quantity` is the ledger's quantity type. The helpers here add
 //! contextual errors and the serde contract used by the normalized model.
 
-use crate::error::{Error, Result};
-use k8s_openapi::apimachinery::pkg::api::resource::Quantity as ApiQuantity;
-pub use k8s_quantity::Quantity;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::BTreeMap;
+use serde::Deserializer;
+use serde::Serializer;
+
+use super::*;
 
 /// Parse a Kubernetes quantity string with a contextual error.
 pub fn parse(value: &str, context: impl Into<String>) -> Result<Quantity> {
@@ -19,7 +18,7 @@ pub fn parse(value: &str, context: impl Into<String>) -> Result<Quantity> {
 }
 
 /// Convert a quantity from the Kubernetes API type.
-pub fn from_api(value: &ApiQuantity, context: impl Into<String>) -> Result<Quantity> {
+pub fn from_api(value: &K8sQuantity, context: impl Into<String>) -> Result<Quantity> {
     Quantity::try_from(value).map_err(|source| Error::Quantity {
         context: context.into(),
         value: value.0.clone(),
@@ -244,9 +243,9 @@ mod tests {
             ]),
         };
 
-        let json = serde_json::to_string(&sample).expect("json");
+        let json = json::to_string(&sample).expect("json");
         assert!(json.contains("\"1536Mi\""));
-        let from_json: Sample = serde_json::from_str(&json).expect("json parse");
+        let from_json: Sample = json::from_str(&json).expect("json parse");
         assert_eq!(from_json, sample);
 
         let yaml = serde_saphyr::to_string(&sample).expect("yaml");

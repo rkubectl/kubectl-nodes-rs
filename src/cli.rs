@@ -1,8 +1,7 @@
-use clap::{Parser, ValueEnum};
-use std::path::PathBuf;
+use super::*;
 
 /// Show Kubernetes node resource inventory, including DRA devices.
-#[derive(Debug, Clone, Parser)]
+#[derive(Debug, Clone, clap::Parser)]
 #[command(
     name = "kubectl-nodes",
     version,
@@ -35,7 +34,17 @@ pub struct Args {
     pub no_dra: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+impl Args {
+    pub fn options(&self) -> kube::config::KubeConfigOptions {
+        let context = self.context.clone();
+        kube::config::KubeConfigOptions {
+            context,
+            ..default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum OutputFormat {
     Table,
     Json,

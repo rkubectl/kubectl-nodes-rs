@@ -1,5 +1,23 @@
 #![doc = include_str!("../README.md")]
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::io;
+use std::io::Write;
+use std::path::PathBuf;
+
+use k8s_openapi::api::core::v1 as corev1;
+use k8s_openapi::api::resource::v1 as resourcev1;
+use k8s_openapi::apimachinery::pkg::api::resource::Quantity as K8sQuantity;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1 as metav1;
+use k8s_quantity::Quantity;
+use serde::{Deserialize, Serialize};
+use serde_json as json;
+
+pub use error::Error;
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
 pub mod classic;
 pub mod cli;
 pub mod client;
@@ -11,13 +29,15 @@ pub mod model;
 pub mod quantity;
 pub mod render;
 
-pub use error::Error;
-use kube::Client;
-use model::{ClusterWide, Inventory, NodeInventory};
-use std::io::Write;
+use model::ClusterWide;
+use model::DraDevice;
+use model::Fault;
+use model::Inventory;
+use model::NodeInventory;
+use model::ResourceClass;
 
 /// Analyze already-collected objects into the normalized inventory.
-pub fn analyze(collected: collect::Collected, requested: &[String]) -> error::Result<Inventory> {
+pub fn analyze(collected: collect::Collected, requested: &[String]) -> Result<Inventory> {
     let collect::Collected {
         nodes,
         pods,
@@ -62,7 +82,7 @@ pub fn analyze(collected: collect::Collected, requested: &[String]) -> error::Re
 }
 
 /// Run the plugin using a real Kubernetes client and process stdout/stderr.
-pub async fn run(args: cli::Args) -> error::Result<()> {
+pub async fn run(args: cli::Args) -> Result<()> {
     let client = client::build_client(&args).await?;
     let mut stdout = std::io::stdout();
     let mut stderr = std::io::stderr();
@@ -72,10 +92,10 @@ pub async fn run(args: cli::Args) -> error::Result<()> {
 /// Run the plugin with an injected client, writing to the supplied streams.
 pub async fn run_with_client(
     args: cli::Args,
-    client: Client,
+    client: kube::Client,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-) -> error::Result<()> {
+) -> Result<()> {
     let collected = collect::collect(client, args.selector.as_deref(), args.no_dra).await?;
     run_with_collected(args, collected, stdout, stderr).await
 }
@@ -86,19 +106,21 @@ pub async fn run_with_collected(
     collected: collect::Collected,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-) -> error::Result<()> {
+) -> Result<()> {
     let inventory = analyze(collected, &args.nodes)?;
     render::write(&args, &inventory, stdout, stderr)
+}
+
+fn default<T: Default>() -> T {
+    T::default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ClusterWide;
-    use serde_json::json;
 
-    fn node(name: &str) -> k8s_openapi::api::core::v1::Node {
-        serde_json::from_value(json!({
+    fn node(name: &str) -> corev1::Node {
+        json::from_value(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": name, "uid": name},
@@ -111,8 +133,8 @@ mod tests {
         .expect("node")
     }
 
-    fn pod(name: &str, node_name: &str) -> k8s_openapi::api::core::v1::Pod {
-        serde_json::from_value(json!({
+    fn pod(name: &str, node_name: &str) -> corev1::Pod {
+        json::from_value(json::json!({
             "apiVersion": "v1",
             "kind": "Pod",
             "metadata": {"name": name, "namespace": "default", "uid": name},
@@ -175,7 +197,7 @@ mod tests {
             .await
             .expect("run");
         assert!(stderr.is_empty());
-        let value: serde_json::Value = serde_json::from_slice(&stdout).expect("json");
+        let value: json::Value = json::from_slice(&stdout).expect("json");
         assert_eq!(value["nodes"][0]["name"], "node-a");
     }
 

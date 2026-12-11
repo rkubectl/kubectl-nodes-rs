@@ -1,26 +1,20 @@
-use crate::cli::Args;
-use crate::error::{Error, Result};
-use kube::config::{KubeConfigOptions, Kubeconfig};
-use kube::{Client, Config};
+use kube::Config;
+use kube::config::Kubeconfig;
 
-fn options(args: &Args) -> KubeConfigOptions {
-    KubeConfigOptions {
-        context: args.context.clone(),
-        ..KubeConfigOptions::default()
-    }
-}
+use super::*;
 
 /// Load a Kubernetes client configuration from explicit flags, the default
 /// kubeconfig, or the in-cluster environment.
-pub async fn load_config(args: &Args) -> Result<Config> {
+pub async fn load_config(args: &cli::Args) -> Result<Config> {
+    let options = args.options();
     let config = if let Some(path) = &args.kubeconfig {
         let kubeconfig =
             Kubeconfig::read_from(path).map_err(|error| Error::Config(error.to_string()))?;
-        Config::from_custom_kubeconfig(kubeconfig, &options(args))
+        Config::from_custom_kubeconfig(kubeconfig, &options)
             .await
             .map_err(|error| Error::Config(error.to_string()))?
     } else if args.context.is_some() {
-        Config::from_kubeconfig(&options(args))
+        Config::from_kubeconfig(&options)
             .await
             .map_err(|error| Error::Config(error.to_string()))?
     } else {
@@ -33,15 +27,14 @@ pub async fn load_config(args: &Args) -> Result<Config> {
 }
 
 /// Build an API client for the selected context.
-pub async fn build_client(args: &Args) -> Result<Client> {
+pub async fn build_client(args: &cli::Args) -> Result<kube::Client> {
     let config = load_config(args).await?;
-    Client::try_from(config).map_err(|error| Error::Config(error.to_string()))
+    kube::Client::try_from(config).map_err(|error| Error::Config(error.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
     use tempfile::NamedTempFile;
 
     fn kubeconfig_file() -> NamedTempFile {
@@ -73,9 +66,9 @@ users:
     #[tokio::test]
     async fn loads_an_explicit_kubeconfig() {
         let file = kubeconfig_file();
-        let args = Args {
+        let args = cli::Args {
             nodes: Vec::new(),
-            output: crate::cli::OutputFormat::Table,
+            output: cli::OutputFormat::Table,
             selector: None,
             context: Some("sample".to_string()),
             kubeconfig: Some(file.path().to_path_buf()),
@@ -89,9 +82,9 @@ users:
     #[tokio::test]
     async fn missing_context_is_contextual() {
         let file = kubeconfig_file();
-        let args = Args {
+        let args = cli::Args {
             nodes: Vec::new(),
-            output: crate::cli::OutputFormat::Table,
+            output: cli::OutputFormat::Table,
             selector: None,
             context: Some("does-not-exist".to_string()),
             kubeconfig: Some(file.path().to_path_buf()),

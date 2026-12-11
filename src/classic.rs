@@ -1,17 +1,12 @@
 //! Classic resource accounting from node status and scheduled pod requests.
 
-use crate::error::Result;
-use crate::faults;
-use crate::model::{Fault, ResourceClass, ResourceRow, Warning};
-use crate::quantity::{self, Quantity};
-use k8s_openapi::api::core::v1::{Container, Node, Pod};
-use std::collections::{BTreeMap, BTreeSet};
+use super::*;
 
-fn is_sidecar(container: &Container) -> bool {
+fn is_sidecar(container: &corev1::Container) -> bool {
     container.restart_policy.as_deref() == Some("Always")
 }
 
-fn is_terminal(pod: &Pod) -> bool {
+fn is_terminal(pod: &corev1::Pod) -> bool {
     matches!(
         pod.status
             .as_ref()
@@ -24,7 +19,10 @@ fn is_pod_level_supported(name: &str) -> bool {
     matches!(name, "cpu" | "memory") || name.starts_with("hugepages-")
 }
 
-fn container_requests(container: &Container, context: &str) -> Result<BTreeMap<String, Quantity>> {
+fn container_requests(
+    container: &corev1::Container,
+    context: &str,
+) -> Result<BTreeMap<String, Quantity>> {
     let Some(requests) = container
         .resources
         .as_ref()
@@ -64,7 +62,7 @@ fn max_requests(total: &mut BTreeMap<String, Quantity>, requests: &BTreeMap<Stri
 /// Effective scheduling requests for one pod, matching Kubernetes' aggregation
 /// across regular containers, sidecars, init containers, pod-level requests,
 /// and pod overhead.
-pub fn effective_requests(pod: &Pod) -> Result<BTreeMap<String, Quantity>> {
+pub fn effective_requests(pod: &corev1::Pod) -> Result<BTreeMap<String, Quantity>> {
     let Some(spec) = pod.spec.as_ref() else {
         return Ok(BTreeMap::new());
     };
@@ -148,7 +146,11 @@ fn resource_rank(name: &str) -> (u8, String) {
     (rank, name.to_string())
 }
 
-fn quantity_map(node: &Node, name: &str, context: &str) -> Result<BTreeMap<String, Quantity>> {
+fn quantity_map(
+    node: &corev1::Node,
+    name: &str,
+    context: &str,
+) -> Result<BTreeMap<String, Quantity>> {
     let values = match name {
         "capacity" => node
             .status
@@ -177,16 +179,16 @@ fn quantity_map(node: &Node, name: &str, context: &str) -> Result<BTreeMap<Strin
 
 /// Build the classic resource ledger for one node.
 pub fn build_resources(
-    node: &Node,
-    pods: &[Pod],
-    warnings: &mut Vec<Warning>,
-) -> Result<Vec<ResourceRow>> {
+    node: &corev1::Node,
+    pods: &[corev1::Pod],
+    warnings: &mut Vec<model::Warning>,
+) -> Result<Vec<model::ResourceRow>> {
     let node_name = node.metadata.name.clone().unwrap_or_default();
     let context = format!("node {node_name}");
     let capacity = quantity_map(node, "capacity", &format!("{context} capacity"))?;
     let allocatable = quantity_map(node, "allocatable", &format!("{context} allocatable"))?;
 
-    let included: Vec<&Pod> = pods
+    let included: Vec<&corev1::Pod> = pods
         .iter()
         .filter(|pod| {
             pod.spec.as_ref().and_then(|spec| spec.node_name.as_deref()) == Some(node_name.as_str())
@@ -264,7 +266,7 @@ pub fn build_resources(
         faults::sort_faults(&mut row_faults);
         let faulty = !row_faults.is_empty();
 
-        rows.push(ResourceRow {
+        rows.push(model::ResourceRow {
             name,
             class,
             capacity: capacity_value,
@@ -285,30 +287,29 @@ pub fn build_resources(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    fn pod(value: serde_json::Value) -> Pod {
-        serde_json::from_value(value).expect("pod")
+    fn pod(value: json::Value) -> corev1::Pod {
+        json::from_value(value).expect("pod")
     }
 
-    fn node(value: serde_json::Value) -> Node {
-        serde_json::from_value(value).expect("node")
+    fn node(value: json::Value) -> corev1::Node {
+        json::from_value(value).expect("node")
     }
 
-    fn pod_with_spec(name: &str, node_name: &str, spec: serde_json::Value) -> Pod {
-        let mut value = json!({
+    fn pod_with_spec(name: &str, node_name: &str, spec: json::Value) -> corev1::Pod {
+        let mut value = json::json!({
             "apiVersion": "v1",
             "kind": "Pod",
             "metadata": {"name": name, "namespace": "default", "uid": name},
             "spec": spec,
             "status": {"phase": "Running"}
         });
-        value["spec"]["nodeName"] = json!(node_name);
+        value["spec"]["nodeName"] = json::json!(node_name);
         pod(value)
     }
 
-    fn container(requests: serde_json::Value) -> serde_json::Value {
-        json!({"name": "c", "image": "example", "resources": {"requests": requests}})
+    fn container(requests: json::Value) -> json::Value {
+        json::json!({"name": "c", "image": "example", "resources": {"requests": requests}})
     }
 
     #[test]
@@ -316,7 +317,7 @@ mod tests {
         let pod = pod_with_spec(
             "p1",
             "node-a",
-            json!({"containers": [container(json!({"cpu": "100m", "memory": "128Mi"})), container(json!({"cpu": "250m", "memory": "64Mi"}))]}),
+            json::json!({"containers": [container(json::json!({"cpu": "100m", "memory": "128Mi"})), container(json::json!({"cpu": "250m", "memory": "64Mi"}))]}),
         );
         let requests = effective_requests(&pod).expect("requests");
         assert_eq!(requests["cpu"].to_string(), "350m");
@@ -328,8 +329,8 @@ mod tests {
         let pod = pod_with_spec(
             "p1",
             "node-a",
-            json!({
-                "containers": [container(json!({"cpu": "500m"}))],
+            json::json!({
+                "containers": [container(json::json!({"cpu": "500m"}))],
                 "initContainers": [
                     {"name": "sidecar", "image": "example", "restartPolicy": "Always", "resources": {"requests": {"cpu": "200m"}}},
                     {"name": "init", "image": "example", "resources": {"requests": {"cpu": "1"}}}
@@ -345,8 +346,8 @@ mod tests {
         let pod = pod_with_spec(
             "p1",
             "node-a",
-            json!({
-                "containers": [container(json!({"cpu": "100m"}))],
+            json::json!({
+                "containers": [container(json::json!({"cpu": "100m"}))],
                 "initContainers": [
                     {"name": "init", "image": "example", "resources": {"requests": {"cpu": "1"}}},
                     {"name": "sidecar", "image": "example", "restartPolicy": "Always", "resources": {"requests": {"cpu": "500m"}}}
@@ -362,8 +363,8 @@ mod tests {
         let pod = pod_with_spec(
             "p1",
             "node-a",
-            json!({
-                "containers": [container(json!({"cpu": "500m", "memory": "1Gi"}))],
+            json::json!({
+                "containers": [container(json::json!({"cpu": "500m", "memory": "1Gi"}))],
                 "overhead": {"cpu": "100m"},
                 "resources": {"requests": {"cpu": "2", "memory": "4Gi"}}
             }),
@@ -375,7 +376,7 @@ mod tests {
 
     #[test]
     fn terminal_and_unbound_pods_are_excluded() {
-        let node = node(json!({
+        let node = node(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": "node-a"},
@@ -387,20 +388,20 @@ mod tests {
         let mut running = pod_with_spec(
             "running",
             "node-a",
-            json!({"containers": [container(json!({"cpu": "500m"}))]}),
+            json::json!({"containers": [container(json::json!({"cpu": "500m"}))]}),
         );
         running.status.as_mut().unwrap().phase = Some("Running".to_string());
         let mut done = pod_with_spec(
             "done",
             "node-a",
-            json!({"containers": [container(json!({"cpu": "1"}))]}),
+            json::json!({"containers": [container(json::json!({"cpu": "1"}))]}),
         );
         done.status.as_mut().unwrap().phase = Some("Succeeded".to_string());
-        let unbound = pod(json!({
+        let unbound = pod(json::json!({
             "apiVersion": "v1",
             "kind": "Pod",
             "metadata": {"name": "unbound", "namespace": "default"},
-            "spec": {"containers": [container(json!({"cpu": "1"}))]},
+            "spec": {"containers": [container(json::json!({"cpu": "1"}))]},
             "status": {"phase": "Pending"}
         }));
 
@@ -415,7 +416,7 @@ mod tests {
 
     #[test]
     fn free_is_floored_and_overcommit_is_flagged() {
-        let node = node(json!({
+        let node = node(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": "node-a"},
@@ -427,7 +428,7 @@ mod tests {
         let pod = pod_with_spec(
             "p1",
             "node-a",
-            json!({"containers": [container(json!({"cpu": "3"}))]}),
+            json::json!({"containers": [container(json::json!({"cpu": "3"}))]}),
         );
         let rows = build_resources(&node, &[pod], &mut Vec::new()).expect("rows");
         let cpu = rows.iter().find(|row| row.name == "cpu").unwrap();
@@ -438,7 +439,7 @@ mod tests {
 
     #[test]
     fn extended_gap_is_faulty_but_core_reservation_is_not() {
-        let node = node(json!({
+        let node = node(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": "node-a"},
@@ -458,9 +459,6 @@ mod tests {
             .unwrap();
         assert!(gpu.faulty);
         assert_eq!(gpu.unavailable.to_string(), "2");
-        assert_eq!(
-            gpu.faults[0].kind,
-            crate::model::FaultKind::ResourceUnavailable
-        );
+        assert_eq!(gpu.faults[0].kind, model::FaultKind::ResourceUnavailable);
     }
 }

@@ -1,18 +1,14 @@
 //! Node-level and resource-level fault extraction.
 
-use crate::model::{Fault, FaultKind, FaultScope, NodeConditionInfo, Severity, Warning};
-use crate::quantity::Quantity;
-use k8s_openapi::api::core::v1::{Node, NodeCondition};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{Condition, Time};
-use serde_json::json;
+use super::*;
 
 /// Format an optional Kubernetes timestamp.
-pub fn format_time(time: &Option<Time>) -> Option<String> {
+pub fn format_time(time: &Option<metav1::Time>) -> Option<String> {
     time.as_ref().map(|time| time.0.to_string())
 }
 
-fn condition_info(condition: &NodeCondition) -> NodeConditionInfo {
-    NodeConditionInfo {
+fn condition_info(condition: &corev1::NodeCondition) -> model::NodeConditionInfo {
+    model::NodeConditionInfo {
         type_: condition.type_.clone(),
         status: condition.status.clone(),
         reason: condition.reason.clone(),
@@ -21,8 +17,8 @@ fn condition_info(condition: &NodeCondition) -> NodeConditionInfo {
     }
 }
 
-fn node_condition_detail(condition: &NodeCondition) -> serde_json::Value {
-    json!({
+fn node_condition_detail(condition: &corev1::NodeCondition) -> json::Value {
+    json::json!({
         "type": condition.type_,
         "status": condition.status,
         "reason": condition.reason,
@@ -31,8 +27,8 @@ fn node_condition_detail(condition: &NodeCondition) -> serde_json::Value {
     })
 }
 
-fn meta_condition_detail(condition: &Condition) -> serde_json::Value {
-    json!({
+fn meta_condition_detail(condition: &metav1::Condition) -> json::Value {
+    json::json!({
         "type": condition.type_,
         "status": condition.status,
         "reason": condition.reason,
@@ -42,7 +38,9 @@ fn meta_condition_detail(condition: &Condition) -> serde_json::Value {
 }
 
 /// Derive node readiness, scheduling state, conditions, and node faults.
-pub fn node_status_and_faults(node: &Node) -> (String, bool, Vec<NodeConditionInfo>, Vec<Fault>) {
+pub fn node_status_and_faults(
+    node: &corev1::Node,
+) -> (String, bool, Vec<model::NodeConditionInfo>, Vec<Fault>) {
     let conditions = node
         .status
         .as_ref()
@@ -56,21 +54,21 @@ pub fn node_status_and_faults(node: &Node) -> (String, bool, Vec<NodeConditionIn
     let status = match ready {
         Some(condition) if condition.status == "True" => "Ready",
         Some(condition) if condition.status == "False" => {
-            faults.push(node_fault(condition, Severity::Critical));
+            faults.push(node_fault(condition, model::Severity::Critical));
             "NotReady"
         }
         Some(condition) => {
-            faults.push(node_fault(condition, Severity::Critical));
+            faults.push(node_fault(condition, model::Severity::Critical));
             "Unknown"
         }
         None => {
             faults.push(Fault {
-                scope: FaultScope::Node,
-                kind: FaultKind::NodeCondition,
+                scope: model::FaultScope::Node,
+                kind: model::FaultKind::NodeCondition,
                 reason: Some("ReadyConditionMissing".to_string()),
                 message: Some("node has no Ready condition".to_string()),
-                severity: Severity::Warning,
-                detail: Some(json!({"type": "Ready", "status": "Missing"})),
+                severity: model::Severity::Warning,
+                detail: Some(json::json!({"type": "Ready", "status": "Missing"})),
             });
             "Unknown"
         }
@@ -84,7 +82,7 @@ pub fn node_status_and_faults(node: &Node) -> (String, bool, Vec<NodeConditionIn
             condition.type_.as_str(),
             "MemoryPressure" | "DiskPressure" | "PIDPressure" | "NetworkUnavailable"
         ) {
-            faults.push(node_fault(condition, Severity::Warning));
+            faults.push(node_fault(condition, model::Severity::Warning));
         }
     }
 
@@ -103,10 +101,10 @@ pub fn node_status_and_faults(node: &Node) -> (String, bool, Vec<NodeConditionIn
     )
 }
 
-fn node_fault(condition: &NodeCondition, severity: Severity) -> Fault {
+fn node_fault(condition: &corev1::NodeCondition, severity: model::Severity) -> Fault {
     Fault {
-        scope: FaultScope::Node,
-        kind: FaultKind::NodeCondition,
+        scope: model::FaultScope::Node,
+        kind: model::FaultKind::NodeCondition,
         reason: condition.reason.clone(),
         message: condition.message.clone(),
         severity,
@@ -117,14 +115,14 @@ fn node_fault(condition: &NodeCondition, severity: Severity) -> Fault {
 /// A non-core resource reported below its capacity is considered unavailable.
 pub fn resource_gap_fault(name: &str, capacity: &Quantity, allocatable: &Quantity) -> Fault {
     Fault {
-        scope: FaultScope::Resource,
-        kind: FaultKind::ResourceUnavailable,
+        scope: model::FaultScope::Resource,
+        kind: model::FaultKind::ResourceUnavailable,
         reason: Some("allocatable below capacity".to_string()),
         message: Some(format!(
             "{name}: capacity {capacity} is above allocatable {allocatable}"
         )),
-        severity: Severity::Warning,
-        detail: Some(json!({
+        severity: model::Severity::Warning,
+        detail: Some(json::json!({
             "resource": name,
             "capacity": capacity.to_string(),
             "allocatable": allocatable.to_string(),
@@ -136,16 +134,16 @@ pub fn resource_gap_fault(name: &str, capacity: &Quantity, allocatable: &Quantit
 pub fn device_condition_fault(
     device: &str,
     claim: &str,
-    condition: &Condition,
-    kind: FaultKind,
+    condition: &metav1::Condition,
+    kind: model::FaultKind,
 ) -> Fault {
     Fault {
-        scope: FaultScope::Device,
+        scope: model::FaultScope::Device,
         kind,
         reason: Some(condition.reason.clone()),
         message: Some(format!("{device} ({claim}): {}", condition.message)),
-        severity: Severity::Warning,
-        detail: Some(json!({
+        severity: model::Severity::Warning,
+        detail: Some(json::json!({
             "device": device,
             "claim": claim,
             "condition": meta_condition_detail(condition),
@@ -174,8 +172,8 @@ pub fn sort_faults(faults: &mut [Fault]) {
 }
 
 /// Build a warning used by collection and analysis.
-pub fn warning(code: &str, message: impl Into<String>) -> Warning {
-    Warning {
+pub fn warning(code: &str, message: impl Into<String>) -> model::Warning {
+    model::Warning {
         code: code.to_string(),
         message: message.into(),
     }
@@ -184,14 +182,13 @@ pub fn warning(code: &str, message: impl Into<String>) -> Warning {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    fn node(value: serde_json::Value) -> Node {
-        serde_json::from_value(value).expect("node")
+    fn node(value: json::Value) -> corev1::Node {
+        json::from_value(value).expect("node")
     }
 
-    fn base_node(conditions: serde_json::Value, unschedulable: bool) -> Node {
-        node(json!({
+    fn base_node(conditions: json::Value, unschedulable: bool) -> corev1::Node {
+        node(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": "node-a"},
@@ -203,7 +200,7 @@ mod tests {
     #[test]
     fn not_ready_node_is_critical_and_not_schedulable_when_cordoned() {
         let node = base_node(
-            json!([{
+            json::json!([{
                 "type": "Ready",
                 "status": "False",
                 "reason": "KubeletNotReady",
@@ -218,15 +215,15 @@ mod tests {
         assert!(!schedulable);
         assert_eq!(conditions.len(), 1);
         assert_eq!(faults.len(), 1);
-        assert_eq!(faults[0].kind, FaultKind::NodeCondition);
+        assert_eq!(faults[0].kind, model::FaultKind::NodeCondition);
         assert_eq!(faults[0].reason.as_deref(), Some("KubeletNotReady"));
-        assert_eq!(faults[0].severity, Severity::Critical);
+        assert_eq!(faults[0].severity, model::Severity::Critical);
     }
 
     #[test]
     fn pressure_and_network_conditions_are_warnings() {
         let node = base_node(
-            json!([
+            json::json!([
                 {"type": "Ready", "status": "True"},
                 {"type": "MemoryPressure", "status": "True", "reason": "KubeletHasInsufficientMemory"},
                 {"type": "DiskPressure", "status": "False"},
@@ -241,24 +238,24 @@ mod tests {
         assert!(
             faults
                 .iter()
-                .all(|fault| fault.severity == Severity::Warning)
+                .all(|fault| fault.severity == model::Severity::Warning)
         );
     }
 
     #[test]
     fn missing_ready_is_unknown_warning() {
-        let node = base_node(json!([]), false);
+        let node = base_node(json::json!([]), false);
         let (status, schedulable, _, faults) = node_status_and_faults(&node);
         assert_eq!(status, "Unknown");
         assert!(schedulable);
         assert_eq!(faults.len(), 1);
-        assert_eq!(faults[0].severity, Severity::Warning);
+        assert_eq!(faults[0].severity, model::Severity::Warning);
         assert_eq!(faults[0].reason.as_deref(), Some("ReadyConditionMissing"));
     }
 
     #[test]
     fn cordon_alone_is_not_a_fault() {
-        let node = base_node(json!([{"type": "Ready", "status": "True"}]), true);
+        let node = base_node(json::json!([{"type": "Ready", "status": "True"}]), true);
         let (_, schedulable, _, faults) = node_status_and_faults(&node);
         assert!(!schedulable);
         assert!(faults.is_empty());
@@ -269,7 +266,7 @@ mod tests {
         let capacity: Quantity = "8".parse().unwrap();
         let allocatable: Quantity = "6".parse().unwrap();
         let fault = resource_gap_fault("nvidia.com/gpu", &capacity, &allocatable);
-        assert_eq!(fault.kind, FaultKind::ResourceUnavailable);
+        assert_eq!(fault.kind, model::FaultKind::ResourceUnavailable);
         assert!(fault.message.as_deref().unwrap().contains("8"));
         assert_eq!(fault.detail.as_ref().unwrap()["allocatable"], "6");
     }

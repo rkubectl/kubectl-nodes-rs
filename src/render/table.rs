@@ -1,8 +1,10 @@
 //! Human-readable table output.
 
-use crate::model::{DraDevice, Fault, Inventory, NodeInventory};
+use tabled::Table;
+use tabled::Tabled;
 use tabled::settings::Style;
-use tabled::{Table, Tabled};
+
+use super::*;
 
 #[derive(Tabled)]
 struct MainRow {
@@ -96,7 +98,7 @@ fn fault_summary(faults: &[Fault]) -> String {
         .join("; ")
 }
 
-fn quantity_map(map: &std::collections::BTreeMap<String, crate::quantity::Quantity>) -> String {
+fn quantity_map(map: &BTreeMap<String, Quantity>) -> String {
     if map.is_empty() {
         return "-".to_string();
     }
@@ -277,10 +279,6 @@ pub fn render(inventory: &Inventory) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{
-        ClusterWide, Fault, FaultKind, FaultScope, NodeConditionInfo, NodeInventory, ResourceClass,
-        ResourceRow, Severity, Warning,
-    };
 
     fn inventory() -> Inventory {
         Inventory::new(
@@ -289,7 +287,7 @@ mod tests {
                 uid: "uid".to_string(),
                 status: "NotReady".to_string(),
                 schedulable: true,
-                conditions: vec![NodeConditionInfo {
+                conditions: vec![model::NodeConditionInfo {
                     type_: "Ready".to_string(),
                     status: "False".to_string(),
                     reason: None,
@@ -297,14 +295,14 @@ mod tests {
                     last_transition_time: None,
                 }],
                 faults: vec![Fault {
-                    scope: FaultScope::Node,
-                    kind: FaultKind::NodeCondition,
+                    scope: model::FaultScope::Node,
+                    kind: model::FaultKind::NodeCondition,
                     reason: Some("KubeletNotReady".to_string()),
                     message: Some("runtime down".to_string()),
-                    severity: Severity::Critical,
+                    severity: model::Severity::Critical,
                     detail: None,
                 }],
-                resources: vec![ResourceRow {
+                resources: vec![model::ResourceRow {
                     name: "cpu".to_string(),
                     class: ResourceClass::Core,
                     capacity: "4".parse().unwrap(),
@@ -320,7 +318,7 @@ mod tests {
                 pending_claims: vec![],
             }],
             ClusterWide::default(),
-            vec![Warning {
+            vec![model::Warning {
                 code: "dra-unavailable".to_string(),
                 message: "missing".to_string(),
             }],

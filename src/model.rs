@@ -1,9 +1,6 @@
 //! Normalized inventory model and machine-readable schema.
 
-use crate::quantity::Quantity;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::collections::BTreeMap;
+use super::*;
 
 pub const SCHEMA_VERSION: &str = "v1alpha1";
 
@@ -69,15 +66,15 @@ pub struct NodeConditionInfo {
 pub struct ResourceRow {
     pub name: String,
     pub class: ResourceClass,
-    #[serde(with = "crate::quantity::wire")]
+    #[serde(with = "quantity::wire")]
     pub capacity: Quantity,
-    #[serde(with = "crate::quantity::wire")]
+    #[serde(with = "quantity::wire")]
     pub allocatable: Quantity,
-    #[serde(with = "crate::quantity::wire")]
+    #[serde(with = "quantity::wire")]
     pub unavailable: Quantity,
-    #[serde(with = "crate::quantity::wire")]
+    #[serde(with = "quantity::wire")]
     pub allocated: Quantity,
-    #[serde(with = "crate::quantity::wire")]
+    #[serde(with = "quantity::wire")]
     pub free: Quantity,
     pub overcommitted: bool,
     pub faulty: bool,
@@ -112,16 +109,16 @@ pub struct DraDevice {
     pub driver: String,
     pub pool: String,
     pub name: String,
-    #[serde(with = "crate::quantity::wire_map")]
+    #[serde(with = "quantity::wire_map")]
     pub capacity: BTreeMap<String, Quantity>,
-    #[serde(with = "crate::quantity::wire_map")]
+    #[serde(with = "quantity::wire_map")]
     pub allocated: BTreeMap<String, Quantity>,
-    #[serde(with = "crate::quantity::wire_map")]
+    #[serde(with = "quantity::wire_map")]
     pub free: BTreeMap<String, Quantity>,
-    #[serde(with = "crate::quantity::wire_map")]
+    #[serde(with = "quantity::wire_map")]
     pub faulty_capacity: BTreeMap<String, Quantity>,
     pub shareable: bool,
-    pub attributes: BTreeMap<String, Value>,
+    pub attributes: BTreeMap<String, json::Value>,
     pub allocations: Vec<DraAllocation>,
     pub faults: Vec<Fault>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,7 +131,7 @@ pub struct DraAllocation {
     pub claim: ObjectRef,
     pub request: String,
     pub share_id: Option<String>,
-    #[serde(with = "crate::quantity::wire_map")]
+    #[serde(with = "quantity::wire_map")]
     pub consumed: BTreeMap<String, Quantity>,
     pub pods: Vec<PodRef>,
 }
@@ -171,7 +168,7 @@ pub struct PodRef {
 pub struct Availability {
     pub kind: AvailabilityKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub selector: Option<Value>,
+    pub selector: Option<json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +187,7 @@ pub struct Fault {
     pub reason: Option<String>,
     pub message: Option<String>,
     pub severity: Severity,
-    pub detail: Option<Value>,
+    pub detail: Option<json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -229,7 +226,6 @@ pub struct Warning {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn sample() -> Inventory {
         Inventory::new(
@@ -267,7 +263,7 @@ mod tests {
                     free: BTreeMap::from([("memory".to_string(), "0".parse().unwrap())]),
                     faulty_capacity: BTreeMap::from([("memory".to_string(), "0".parse().unwrap())]),
                     shareable: false,
-                    attributes: BTreeMap::from([("productName".to_string(), json!("H100"))]),
+                    attributes: BTreeMap::from([("productName".to_string(), json::json!("H100"))]),
                     allocations: vec![DraAllocation {
                         claim: ObjectRef {
                             namespace: "ml".to_string(),
@@ -308,7 +304,7 @@ mod tests {
 
     #[test]
     fn json_contract_uses_camel_case_and_quantity_strings() {
-        let json = serde_json::to_value(sample()).expect("json");
+        let json = json::to_value(sample()).expect("json");
         assert_eq!(json["schemaVersion"], "v1alpha1");
         assert_eq!(json["nodes"][0]["resources"][0]["free"], "11750m");
         assert_eq!(
@@ -322,8 +318,8 @@ mod tests {
     #[test]
     fn json_and_yaml_round_trip_preserve_all_fields() {
         let inventory = sample();
-        let json = serde_json::to_string(&inventory).expect("json");
-        let from_json: Inventory = serde_json::from_str(&json).expect("json parse");
+        let json = json::to_string(&inventory).expect("json");
+        let from_json: Inventory = json::from_str(&json).expect("json parse");
         assert_eq!(from_json, inventory);
 
         let yaml = serde_saphyr::to_string(&inventory).expect("yaml");

@@ -1,78 +1,67 @@
 //! Cluster reads and node selection.
 
-use crate::error::{Error, Result};
-use crate::faults;
-use crate::model::Warning;
-use k8s_openapi::api::core::v1::{Node, Pod};
-use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
-use kube::Client;
 use kube::api::{Api, ListParams};
-use std::collections::BTreeSet;
+
+use super::*;
 
 /// The raw objects collected in one snapshot.
 #[derive(Debug, Default)]
 pub struct Collected {
-    pub nodes: Vec<Node>,
-    pub pods: Vec<Pod>,
-    pub slices: Vec<ResourceSlice>,
-    pub claims: Vec<ResourceClaim>,
-    pub warnings: Vec<Warning>,
+    pub nodes: Vec<corev1::Node>,
+    pub pods: Vec<corev1::Pod>,
+    pub slices: Vec<resourcev1::ResourceSlice>,
+    pub claims: Vec<resourcev1::ResourceClaim>,
+    pub warnings: Vec<model::Warning>,
 }
 
 /// A testable read surface over the Kubernetes API.
 #[allow(async_fn_in_trait)]
 pub trait ClusterReader {
-    async fn list_nodes(
-        &self,
-        selector: Option<&str>,
-    ) -> std::result::Result<Vec<Node>, kube::Error>;
-    async fn list_pods(&self) -> std::result::Result<Vec<Pod>, kube::Error>;
-    async fn list_slices(&self) -> std::result::Result<Vec<ResourceSlice>, kube::Error>;
-    async fn list_claims(&self) -> std::result::Result<Vec<ResourceClaim>, kube::Error>;
+    async fn list_nodes(&self, selector: Option<&str>) -> kube::Result<Vec<corev1::Node>>;
+    async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>>;
+    async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>>;
+    async fn list_claims(&self) -> kube::Result<Vec<resourcev1::ResourceClaim>>;
 }
 
 /// Production reader backed by kube-rs.
 pub struct KubeReader {
-    client: Client,
+    client: kube::Client,
 }
 
 impl KubeReader {
-    pub fn new(client: Client) -> Self {
+    pub fn new(client: kube::Client) -> Self {
         Self { client }
     }
 }
 
 impl ClusterReader for KubeReader {
-    async fn list_nodes(
-        &self,
-        selector: Option<&str>,
-    ) -> std::result::Result<Vec<Node>, kube::Error> {
+    async fn list_nodes(&self, selector: Option<&str>) -> kube::Result<Vec<corev1::Node>> {
         let params = match selector {
             Some(selector) => ListParams::default().labels(selector),
             None => ListParams::default(),
         };
-        Ok(Api::<Node>::all(self.client.clone())
+        Ok(Api::<corev1::Node>::all(self.client.clone())
             .list(&params)
             .await?
             .items)
     }
 
-    async fn list_pods(&self) -> std::result::Result<Vec<Pod>, kube::Error> {
-        Ok(Api::<Pod>::all(self.client.clone())
+    async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>> {
+        Ok(Api::<corev1::Pod>::all(self.client.clone())
             .list(&ListParams::default())
             .await?
             .items)
     }
 
-    async fn list_slices(&self) -> std::result::Result<Vec<ResourceSlice>, kube::Error> {
-        Ok(Api::<ResourceSlice>::all(self.client.clone())
+    async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>> {
+        Ok(Api::<resourcev1::ResourceSlice>::all(self.client.clone())
             .list(&ListParams::default())
             .await?
             .items)
     }
 
-    async fn list_claims(&self) -> std::result::Result<Vec<ResourceClaim>, kube::Error> {
-        Ok(Api::<ResourceClaim>::all(self.client.clone())
+    async fn list_claims(&self) -> kube::Result<Vec<resourcev1::ResourceClaim>> {
+        Ok(Api::<resourcev1::ResourceClaim>::all(self.client.clone())
             .list(&ListParams::default())
             .await?
             .items)
@@ -163,12 +152,19 @@ pub async fn collect_with<R: ClusterReader>(
 }
 
 /// Collect from a real client.
-pub async fn collect(client: Client, selector: Option<&str>, no_dra: bool) -> Result<Collected> {
+pub async fn collect(
+    client: kube::Client,
+    selector: Option<&str>,
+    no_dra: bool,
+) -> Result<Collected> {
     collect_with(&KubeReader::new(client), selector, no_dra).await
 }
 
 /// Keep only the requested nodes while preserving deterministic ordering.
-pub fn select_nodes(mut nodes: Vec<Node>, requested: &[String]) -> Result<Vec<Node>> {
+pub fn select_nodes(
+    mut nodes: Vec<corev1::Node>,
+    requested: &[String],
+) -> Result<Vec<corev1::Node>> {
     if requested.is_empty() {
         nodes.sort_by_key(|node| node.metadata.name.clone().unwrap_or_default());
         return Ok(nodes);
@@ -198,7 +194,7 @@ pub fn select_nodes(mut nodes: Vec<Node>, requested: &[String]) -> Result<Vec<No
     Ok(nodes)
 }
 
-fn dra_error_warning(error: &Error) -> Warning {
+fn dra_error_warning(error: &Error) -> model::Warning {
     let (code, detail) = match error {
         Error::List { source, .. } => match source {
             kube::Error::Api(status) => (status.code, status.message.clone()),
@@ -210,7 +206,7 @@ fn dra_error_warning(error: &Error) -> Warning {
 }
 
 /// Map an API status code to a user-facing DRA warning.
-pub fn dra_warning_for_code(code: u16, detail: &str) -> Warning {
+pub fn dra_warning_for_code(code: u16, detail: &str) -> model::Warning {
     match code {
         404 => faults::warning(
             "dra-unavailable",
@@ -230,11 +226,10 @@ pub fn dra_warning_for_code(code: u16, detail: &str) -> Warning {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn node(name: &str) -> Node {
-        serde_json::from_value(json!({
+    fn node(name: &str) -> corev1::Node {
+        json::from_value(json::json!({
             "apiVersion": "v1",
             "kind": "Node",
             "metadata": {"name": name},
@@ -243,8 +238,8 @@ mod tests {
         .expect("node")
     }
 
-    fn slice() -> ResourceSlice {
-        serde_json::from_value(json!({
+    fn slice() -> resourcev1::ResourceSlice {
+        json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceSlice",
             "metadata": {"name": "slice-a"},
@@ -258,8 +253,8 @@ mod tests {
         .expect("slice")
     }
 
-    fn claim() -> ResourceClaim {
-        serde_json::from_value(json!({
+    fn claim() -> resourcev1::ResourceClaim {
+        json::from_value(json::json!({
             "apiVersion": "resource.k8s.io/v1",
             "kind": "ResourceClaim",
             "metadata": {"name": "claim-a", "namespace": "default", "uid": "claim-uid"},
@@ -270,10 +265,10 @@ mod tests {
 
     #[derive(Default)]
     struct RecordingReader {
-        nodes: Vec<Node>,
-        pods: Vec<Pod>,
-        slices: Vec<ResourceSlice>,
-        claims: Vec<ResourceClaim>,
+        nodes: Vec<corev1::Node>,
+        pods: Vec<corev1::Pod>,
+        slices: Vec<resourcev1::ResourceSlice>,
+        claims: Vec<resourcev1::ResourceClaim>,
         slice_calls: AtomicUsize,
         claim_calls: AtomicUsize,
         fail_pods: bool,
@@ -283,13 +278,13 @@ mod tests {
         async fn list_nodes(
             &self,
             _selector: Option<&str>,
-        ) -> std::result::Result<Vec<Node>, kube::Error> {
+        ) -> std::result::Result<Vec<corev1::Node>, kube::Error> {
             Ok(self.nodes.clone())
         }
 
-        async fn list_pods(&self) -> std::result::Result<Vec<Pod>, kube::Error> {
+        async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>> {
             if self.fail_pods {
-                let status: kube::core::Status = serde_json::from_value(json!({
+                let status: kube::core::Status = json::from_value(json::json!({
                     "status": "Failure",
                     "code": 500,
                     "message": "pods exploded"
@@ -300,12 +295,12 @@ mod tests {
             Ok(self.pods.clone())
         }
 
-        async fn list_slices(&self) -> std::result::Result<Vec<ResourceSlice>, kube::Error> {
+        async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>> {
             self.slice_calls.fetch_add(1, Ordering::SeqCst);
             Ok(self.slices.clone())
         }
 
-        async fn list_claims(&self) -> std::result::Result<Vec<ResourceClaim>, kube::Error> {
+        async fn list_claims(&self) -> kube::Result<Vec<resourcev1::ResourceClaim>> {
             self.claim_calls.fetch_add(1, Ordering::SeqCst);
             Ok(self.claims.clone())
         }
