@@ -1,40 +1,66 @@
-use kube::Config;
-use kube::config::Kubeconfig;
-
 use super::*;
 
-/// Load a Kubernetes client configuration from explicit flags, the default
-/// kubeconfig, or the in-cluster environment.
-pub async fn load_config(args: &cli::Args) -> Result<Config> {
-    let options = args.options();
-    let config = if let Some(path) = &args.kubeconfig {
-        let kubeconfig =
-            Kubeconfig::read_from(path).map_err(|error| Error::Config(error.to_string()))?;
-        Config::from_custom_kubeconfig(kubeconfig, &options)
-            .await
-            .map_err(|error| Error::Config(error.to_string()))?
-    } else if args.context.is_some() {
-        Config::from_kubeconfig(&options)
-            .await
-            .map_err(|error| Error::Config(error.to_string()))?
-    } else {
-        Config::infer()
-            .await
-            .map_err(|error| Error::Config(error.to_string()))?
-    };
+impl cli::Args {
+    fn options(&self) -> kube::config::KubeConfigOptions {
+        let context = self.context.clone();
+        kube::config::KubeConfigOptions {
+            context,
+            ..default()
+        }
+    }
 
-    Ok(config)
-}
+    /// Load a Kubernetes client configuration from explicit flags, the default
+    /// kubeconfig, or the in-cluster environment.
+    async fn load_config(&self) -> kube::Result<kube::Config> {
+        let options = self.options();
+        let config = if let Some(path) = &self.kubeconfig {
+            let kubeconfig = kube::config::Kubeconfig::read_from(path)?;
+            kube::Config::from_custom_kubeconfig(kubeconfig, &options).await?
+        } else if self.context.is_some() {
+            kube::Config::from_kubeconfig(&options).await?
+        } else {
+            kube::Config::infer()
+                .await
+                .map_err(kube::Error::InferConfig)?
+        };
+        Ok(config)
+    }
 
-/// Build an API client for the selected context.
-pub async fn build_client(args: &cli::Args) -> Result<kube::Client> {
-    let config = load_config(args).await?;
-    kube::Client::try_from(config).map_err(|error| Error::Config(error.to_string()))
+    /// Build an API client for the selected context.
+    pub async fn build_client(&self) -> kube::Result<kube::Client> {
+        self.load_config().await.and_then(kube::Client::try_from)
+    }
+
+    /// Fixture-injectable path used by integration tests and future callers.
+    pub async fn run_with_collected(
+        self,
+        collected: collect::Collected,
+        stdout: &mut dyn io::Write,
+        stderr: &mut dyn io::Write,
+    ) -> Result<()> {
+        let inventory = collected.analyze(&self.nodes)?;
+        self.write(&inventory, stdout, stderr)
+    }
+
+    /// Run the plugin with an injected client, writing to the supplied streams.
+    pub async fn run_with_client(
+        self,
+        client: kube::Client,
+        stdout: &mut dyn io::Write,
+        stderr: &mut dyn io::Write,
+    ) -> Result<()> {
+        let collected = client
+            .collect_with(self.selector.as_deref(), self.no_dra)
+            .await?;
+        self.run_with_collected(collected, stdout, stderr).await
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use io::Write;
     use tempfile::NamedTempFile;
 
     fn kubeconfig_file() -> NamedTempFile {
@@ -75,7 +101,7 @@ users:
             no_dra: false,
         };
 
-        let config = load_config(&args).await.expect("load config");
+        let config = args.load_config().await.expect("load config");
         assert_eq!(config.cluster_url.to_string(), "https://127.0.0.1:6443/");
     }
 
@@ -91,7 +117,7 @@ users:
             no_dra: false,
         };
 
-        let error = load_config(&args).await.expect_err("missing context");
+        let error = args.load_config().await.expect_err("missing context");
         assert!(error.to_string().contains("context"));
     }
 }

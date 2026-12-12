@@ -56,9 +56,7 @@ where
 {
     values
         .into_iter()
-        .try_fold(Quantity::default(), |total, value| {
-            add(&total, &value, context)
-        })
+        .try_fold(default(), |total, value| add(&total, &value, context))
 }
 
 /// Add a quantity into a resource map.

@@ -37,7 +37,7 @@ mod tests {
                 dra_devices: vec![],
                 pending_claims: vec![],
             }],
-            ClusterWide::default(),
+            default(),
             vec![],
         )
     }

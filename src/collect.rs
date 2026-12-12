@@ -1,8 +1,80 @@
 //! Cluster reads and node selection.
 
-use kube::api::{Api, ListParams};
-
 use super::*;
+
+#[expect(async_fn_in_trait)]
+pub trait Collector {
+    async fn collect_nodes(&self, selector: Option<&str>) -> Result<Vec<corev1::Node>>;
+    async fn collect_pods(&self) -> Result<Vec<corev1::Pod>>;
+    async fn collect_slices(&self) -> Result<Vec<resourcev1::ResourceSlice>>;
+    async fn collect_claims(&self) -> Result<Vec<resourcev1::ResourceClaim>>;
+    async fn collect_with(&self, selector: Option<&str>, no_dra: bool) -> Result<Collected>;
+}
+
+impl<T: ClusterReader> Collector for T {
+    async fn collect_nodes(&self, selector: Option<&str>) -> Result<Vec<corev1::Node>> {
+        self.list_nodes(selector)
+            .await
+            .map_err(Error::list::<corev1::Node>)
+    }
+
+    async fn collect_pods(&self) -> Result<Vec<corev1::Pod>> {
+        self.list_pods().await.map_err(Error::list::<corev1::Pod>)
+    }
+
+    async fn collect_slices(&self) -> Result<Vec<resourcev1::ResourceSlice>> {
+        self.list_slices()
+            .await
+            .map_err(Error::list::<resourcev1::ResourceSlice>)
+    }
+
+    async fn collect_claims(&self) -> Result<Vec<resourcev1::ResourceClaim>> {
+        self.list_claims()
+            .await
+            .map_err(Error::list::<resourcev1::ResourceClaim>)
+    }
+
+    /// Collect all required and optional objects for the inventory.
+    ///
+    /// The calls are intentionally sequential: a single CLI invocation issues
+    /// only four list requests, and serializing them keeps pressure predictable
+    /// on a busy API server. DRA remains both-or-none.
+    async fn collect_with(&self, selector: Option<&str>, no_dra: bool) -> Result<Collected> {
+        let nodes = self.collect_nodes(selector).await?;
+        let pods = self.collect_pods().await?;
+
+        if no_dra {
+            return Ok(Collected {
+                nodes,
+                pods,
+                ..default()
+            });
+        }
+
+        let mut warnings = Vec::new();
+        let (slices, claims) = match self.collect_slices().await {
+            Ok(slices) => match self.collect_claims().await {
+                Ok(claims) => (slices, claims),
+                Err(error) => {
+                    warnings.push(dra_error_warning(&error));
+                    (default(), default())
+                }
+            },
+            Err(error) => {
+                warnings.push(dra_error_warning(&error));
+                (default(), default())
+            }
+        };
+
+        Ok(Collected {
+            nodes,
+            pods,
+            slices,
+            claims,
+            warnings,
+        })
+    }
+}
 
 /// The raw objects collected in one snapshot.
 #[derive(Debug, Default)]
@@ -14,183 +86,79 @@ pub struct Collected {
     pub warnings: Vec<model::Warning>,
 }
 
-/// A testable read surface over the Kubernetes API.
-#[allow(async_fn_in_trait)]
-pub trait ClusterReader {
-    async fn list_nodes(&self, selector: Option<&str>) -> kube::Result<Vec<corev1::Node>>;
-    async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>>;
-    async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>>;
-    async fn list_claims(&self) -> kube::Result<Vec<resourcev1::ResourceClaim>>;
-}
-
-/// Production reader backed by kube-rs.
-pub struct KubeReader {
-    client: kube::Client,
-}
-
-impl KubeReader {
-    pub fn new(client: kube::Client) -> Self {
-        Self { client }
-    }
-}
-
-impl ClusterReader for KubeReader {
-    async fn list_nodes(&self, selector: Option<&str>) -> kube::Result<Vec<corev1::Node>> {
-        let params = match selector {
-            Some(selector) => ListParams::default().labels(selector),
-            None => ListParams::default(),
-        };
-        Ok(Api::<corev1::Node>::all(self.client.clone())
-            .list(&params)
-            .await?
-            .items)
-    }
-
-    async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>> {
-        Ok(Api::<corev1::Pod>::all(self.client.clone())
-            .list(&ListParams::default())
-            .await?
-            .items)
-    }
-
-    async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>> {
-        Ok(Api::<resourcev1::ResourceSlice>::all(self.client.clone())
-            .list(&ListParams::default())
-            .await?
-            .items)
-    }
-
-    async fn list_claims(&self) -> kube::Result<Vec<resourcev1::ResourceClaim>> {
-        Ok(Api::<resourcev1::ResourceClaim>::all(self.client.clone())
-            .list(&ListParams::default())
-            .await?
-            .items)
-    }
-}
-
-/// Collect all required and optional objects for the inventory.
-pub async fn collect_with<R: ClusterReader>(
-    reader: &R,
-    selector: Option<&str>,
-    no_dra: bool,
-) -> Result<Collected> {
-    if no_dra {
-        let (nodes, pods) = tokio::try_join!(
-            async {
-                reader
-                    .list_nodes(selector)
-                    .await
-                    .map_err(|source| Error::List {
-                        resource: "nodes",
-                        source,
-                    })
-            },
-            async {
-                reader.list_pods().await.map_err(|source| Error::List {
-                    resource: "pods",
-                    source,
-                })
-            }
-        )?;
-
-        return Ok(Collected {
+impl Collected {
+    /// Analyze already-collected objects into the normalized inventory.
+    pub fn analyze(self, requested: &[String]) -> Result<Inventory> {
+        let Self {
             nodes,
             pods,
-            ..Collected::default()
-        });
+            slices,
+            claims,
+            mut warnings,
+        } = self;
+        let nodes = select_nodes(nodes, requested)?;
+        let dra = dra::analyze(&nodes, &pods, &slices, &claims, &mut warnings)?;
+
+        let mut node_inventories = Vec::new();
+        for node in &nodes {
+            let name = node.name_any();
+            let resources = classic::build_resources(node, &pods, &mut warnings)?;
+            let (status, schedulable, conditions, node_faults) =
+                faults::node_status_and_faults(node);
+            let dra_devices = dra.by_node.get(&name).cloned().unwrap_or_default();
+            let pending_claims = dra.pending_by_node.get(&name).cloned().unwrap_or_default();
+            let uid = node.uid().unwrap_or_default();
+
+            node_inventories.push(NodeInventory {
+                name,
+                uid,
+                status,
+                schedulable,
+                conditions,
+                faults: node_faults,
+                resources,
+                dra_devices,
+                pending_claims,
+            });
+        }
+
+        warnings
+            .sort_by(|left, right| (&left.code, &left.message).cmp(&(&right.code, &right.message)));
+
+        Ok(Inventory::new(
+            node_inventories,
+            ClusterWide {
+                dra_devices: dra.cluster,
+                pending_claims: dra.pending_cluster,
+            },
+            warnings,
+        ))
     }
-
-    let (nodes, pods, slices, claims) = tokio::join!(
-        async {
-            reader
-                .list_nodes(selector)
-                .await
-                .map_err(|source| Error::List {
-                    resource: "nodes",
-                    source,
-                })
-        },
-        async {
-            reader.list_pods().await.map_err(|source| Error::List {
-                resource: "pods",
-                source,
-            })
-        },
-        async {
-            reader.list_slices().await.map_err(|source| Error::List {
-                resource: "resourceslices",
-                source,
-            })
-        },
-        async {
-            reader.list_claims().await.map_err(|source| Error::List {
-                resource: "resourceclaims",
-                source,
-            })
-        }
-    );
-
-    let nodes = nodes?;
-    let pods = pods?;
-
-    let mut warnings = Vec::new();
-    let (slices, claims) = match (slices, claims) {
-        (Ok(slices), Ok(claims)) => (slices, claims),
-        (Err(error), _) | (_, Err(error)) => {
-            warnings.push(dra_error_warning(&error));
-            (Vec::new(), Vec::new())
-        }
-    };
-
-    Ok(Collected {
-        nodes,
-        pods,
-        slices,
-        claims,
-        warnings,
-    })
-}
-
-/// Collect from a real client.
-pub async fn collect(
-    client: kube::Client,
-    selector: Option<&str>,
-    no_dra: bool,
-) -> Result<Collected> {
-    collect_with(&KubeReader::new(client), selector, no_dra).await
 }
 
 /// Keep only the requested nodes while preserving deterministic ordering.
-pub fn select_nodes(
-    mut nodes: Vec<corev1::Node>,
-    requested: &[String],
-) -> Result<Vec<corev1::Node>> {
+fn select_nodes(mut nodes: Vec<corev1::Node>, requested: &[String]) -> Result<Vec<corev1::Node>> {
     if requested.is_empty() {
-        nodes.sort_by_key(|node| node.metadata.name.clone().unwrap_or_default());
+        nodes.sort_by_key(|node| node.name_any());
         return Ok(nodes);
     }
 
     let requested: BTreeSet<&str> = requested.iter().map(String::as_str).collect();
-    let available: BTreeSet<String> = nodes
+    let available = nodes
         .iter()
-        .filter_map(|node| node.metadata.name.clone())
-        .collect();
-    let missing: Vec<String> = requested
+        .map(|node| node.name_any())
+        .collect::<BTreeSet<_>>();
+    let missing = requested
         .iter()
         .filter(|name| !available.contains(**name))
         .map(|name| (*name).to_string())
-        .collect();
+        .collect::<Vec<_>>();
     if !missing.is_empty() {
         return Err(Error::MissingNodes(missing.join(", ")));
     }
 
-    nodes.retain(|node| {
-        node.metadata
-            .name
-            .as_deref()
-            .is_some_and(|name| requested.contains(name))
-    });
-    nodes.sort_by_key(|node| node.metadata.name.clone().unwrap_or_default());
+    nodes.retain(|node| requested.contains(node.name_any().as_str()));
+    nodes.sort_by_key(|node| node.name_any());
     Ok(nodes)
 }
 
@@ -206,7 +174,7 @@ fn dra_error_warning(error: &Error) -> model::Warning {
 }
 
 /// Map an API status code to a user-facing DRA warning.
-pub fn dra_warning_for_code(code: u16, detail: &str) -> model::Warning {
+fn dra_warning_for_code(code: u16, detail: &str) -> model::Warning {
     match code {
         404 => faults::warning(
             "dra-unavailable",
@@ -272,13 +240,11 @@ mod tests {
         slice_calls: AtomicUsize,
         claim_calls: AtomicUsize,
         fail_pods: bool,
+        fail_slices: bool,
     }
 
     impl ClusterReader for RecordingReader {
-        async fn list_nodes(
-            &self,
-            _selector: Option<&str>,
-        ) -> std::result::Result<Vec<corev1::Node>, kube::Error> {
+        async fn list_nodes(&self, _selector: Option<&str>) -> kube::Result<Vec<corev1::Node>> {
             Ok(self.nodes.clone())
         }
 
@@ -297,6 +263,15 @@ mod tests {
 
         async fn list_slices(&self) -> kube::Result<Vec<resourcev1::ResourceSlice>> {
             self.slice_calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail_slices {
+                let status: kube::core::Status = json::from_value(json::json!({
+                    "status": "Failure",
+                    "code": 500,
+                    "message": "slices exploded"
+                }))
+                .expect("status");
+                return Err(kube::Error::Api(Box::new(status)));
+            }
             Ok(self.slices.clone())
         }
 
@@ -312,10 +287,10 @@ mod tests {
             nodes: vec![node("node-a")],
             slices: vec![slice()],
             claims: vec![claim()],
-            ..RecordingReader::default()
+            ..default()
         };
 
-        let collected = collect_with(&reader, None, true).await.expect("collect");
+        let collected = reader.collect_with(None, true).await.expect("collect");
         assert_eq!(collected.nodes.len(), 1);
         assert!(collected.slices.is_empty());
         assert!(collected.claims.is_empty());
@@ -330,10 +305,10 @@ mod tests {
             nodes: vec![node("node-a")],
             slices: vec![slice()],
             claims: vec![claim()],
-            ..RecordingReader::default()
+            ..default()
         };
 
-        let collected = collect_with(&reader, None, false).await.expect("collect");
+        let collected = reader.collect_with(None, false).await.expect("collect");
         assert_eq!(collected.slices.len(), 1);
         assert_eq!(collected.claims.len(), 1);
         assert_eq!(reader.slice_calls.load(Ordering::SeqCst), 1);
@@ -345,10 +320,11 @@ mod tests {
         let reader = RecordingReader {
             nodes: vec![node("node-a")],
             fail_pods: true,
-            ..RecordingReader::default()
+            ..default()
         };
 
-        let error = collect_with(&reader, None, true)
+        let error = reader
+            .collect_with(None, true)
             .await
             .expect_err("pods should fail");
         assert!(matches!(
@@ -360,12 +336,31 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn partial_dra_failure_drops_all_dra_data() {
+        let reader = RecordingReader {
+            nodes: vec![node("node-a")],
+            slices: vec![slice()],
+            claims: vec![claim()],
+            fail_slices: true,
+            ..default()
+        };
+
+        let collected = reader.collect_with(None, false).await.expect("collect");
+        assert!(collected.slices.is_empty());
+        assert!(collected.claims.is_empty());
+        assert_eq!(collected.warnings.len(), 1);
+        assert_eq!(collected.warnings[0].code, "dra-collection-failed");
+        assert_eq!(reader.slice_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(reader.claim_calls.load(Ordering::SeqCst), 0);
+    }
+
     #[test]
     fn node_selection_filters_and_reports_missing_names() {
         let selected =
             select_nodes(vec![node("a"), node("b")], &["b".to_string()]).expect("select");
         assert_eq!(selected.len(), 1);
-        assert_eq!(selected[0].metadata.name.as_deref(), Some("b"));
+        assert_eq!(selected[0].name_any(), "b");
 
         let error =
             select_nodes(vec![node("a")], &["missing".to_string()]).expect_err("missing node");

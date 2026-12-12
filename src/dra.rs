@@ -58,10 +58,10 @@ pub fn analyze(
     claims: &[resourcev1::ResourceClaim],
     warnings: &mut Vec<model::Warning>,
 ) -> Result<DraInventory> {
-    let selected: BTreeSet<String> = nodes
+    let selected = nodes
         .iter()
-        .filter_map(|node| node.metadata.name.clone())
-        .collect();
+        .map(|node| node.name_any())
+        .collect::<BTreeSet<_>>();
 
     let indexed = index_slices(slices, warnings)?;
     let pods_by_uid: BTreeMap<String, model::PodRef> = pods
@@ -107,15 +107,15 @@ pub fn analyze(
     let mut pending_cluster = Vec::new();
 
     for claim in claims {
-        let Some(namespace) = claim.metadata.namespace.clone() else {
+        let Some(namespace) = claim.namespace() else {
             warnings.push(faults::warning(
                 "dra-claim-missing-namespace",
                 "ignoring a ResourceClaim without a namespace",
             ));
             continue;
         };
-        let name = claim.metadata.name.clone().unwrap_or_default();
-        let uid = claim.metadata.uid.clone().unwrap_or_default();
+        let name = claim.name_any();
+        let uid = claim.uid().unwrap_or_default();
         let claim_ref = model::ObjectRef {
             namespace: namespace.clone(),
             name: name.clone(),
@@ -258,7 +258,7 @@ pub fn analyze(
         }
     }
 
-    let mut inventory = DraInventory::default();
+    let mut inventory: DraInventory = default();
     for (key, device) in indexed {
         let device_allocations = allocations.remove(&key).unwrap_or_default();
         let mut device_faults = taint_faults(&device);
@@ -336,9 +336,9 @@ pub fn analyze(
 
 fn pod_ref(pod: &corev1::Pod) -> Option<model::PodRef> {
     Some(model::PodRef {
-        namespace: pod.metadata.namespace.clone()?,
-        name: pod.metadata.name.clone()?,
-        uid: pod.metadata.uid.clone().unwrap_or_default(),
+        namespace: pod.namespace()?,
+        name: pod.name_any(),
+        uid: pod.uid().unwrap_or_default(),
         node: pod.spec.as_ref().and_then(|spec| spec.node_name.clone()),
     })
 }
@@ -582,7 +582,7 @@ fn index_slices(
             ));
             continue;
         }
-        current.sort_by_key(|slice| slice.metadata.name.clone().unwrap_or_default());
+        current.sort_by_key(|slice| slice.name_any());
 
         for slice in current {
             let Some(devices) = slice.spec.devices.as_deref() else {
@@ -590,7 +590,7 @@ fn index_slices(
                     "dra-shared-counters-unsupported",
                     format!(
                         "slice {} has no devices (shared counters are unsupported)",
-                        slice.metadata.name.as_deref().unwrap_or("<unnamed>")
+                        slice.name_any()
                     ),
                 ));
                 continue;
@@ -608,7 +608,7 @@ fn index_slices(
                     "dra-invalid-scope",
                     format!(
                         "slice {} sets both nodeName and perDeviceNodeSelection; using nodeName",
-                        slice.metadata.name.as_deref().unwrap_or("<unnamed>")
+                        slice.name_any()
                     ),
                 ));
             }

@@ -2,7 +2,6 @@ use std::path::Path;
 
 use k8s_openapi::api::core::v1::{Node, Pod};
 use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
-use kubectl_nodes::analyze;
 use kubectl_nodes::collect::Collected;
 use kubectl_nodes::model::{ClusterWide, Inventory};
 use kubectl_nodes::render::{structured, table};
@@ -23,17 +22,14 @@ struct Fixture {
 fn load(name: &str) -> Inventory {
     let text = std::fs::read_to_string(format!("tests/fixtures/{name}.json")).expect("fixture");
     let fixture: Fixture = json::from_str(&text).expect("parse fixture");
-    analyze(
-        Collected {
-            nodes: fixture.nodes,
-            pods: fixture.pods,
-            slices: fixture.slices,
-            claims: fixture.claims,
-            warnings: Vec::new(),
-        },
-        &[],
-    )
-    .expect("analyze")
+    let collected = Collected {
+        nodes: fixture.nodes,
+        pods: fixture.pods,
+        slices: fixture.slices,
+        claims: fixture.claims,
+        warnings: Vec::new(),
+    };
+    collected.analyze(&[]).expect("analyze")
 }
 
 fn update() -> bool {

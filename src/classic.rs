@@ -66,8 +66,8 @@ pub fn effective_requests(pod: &corev1::Pod) -> Result<BTreeMap<String, Quantity
     let Some(spec) = pod.spec.as_ref() else {
         return Ok(BTreeMap::new());
     };
-    let pod_name = pod.metadata.name.as_deref().unwrap_or("<unnamed>");
-    let namespace = pod.metadata.namespace.as_deref().unwrap_or("default");
+    let pod_name = pod.name_any();
+    let namespace = pod.namespace().unwrap_or_else(|| String::from("default"));
     let context = format!("pod {namespace}/{pod_name}");
 
     let mut total = BTreeMap::new();
@@ -183,7 +183,7 @@ pub fn build_resources(
     pods: &[corev1::Pod],
     warnings: &mut Vec<model::Warning>,
 ) -> Result<Vec<model::ResourceRow>> {
-    let node_name = node.metadata.name.clone().unwrap_or_default();
+    let node_name = node.name_any();
     let context = format!("node {node_name}");
     let capacity = quantity_map(node, "capacity", &format!("{context} capacity"))?;
     let allocatable = quantity_map(node, "allocatable", &format!("{context} allocatable"))?;
@@ -199,7 +199,7 @@ pub fn build_resources(
     let mut allocated: BTreeMap<String, Quantity> = BTreeMap::new();
     for pod in &included {
         let requests = effective_requests(pod)?;
-        let pod_name = pod.metadata.name.as_deref().unwrap_or("<unnamed>");
+        let pod_name = pod.name_any();
         for (name, value) in requests {
             quantity::add_to(
                 &mut allocated,

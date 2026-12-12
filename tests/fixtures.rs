@@ -1,7 +1,6 @@
 use k8s_openapi::api::core::v1 as corev1;
 use k8s_openapi::api::resource::v1 as resourcev1;
 use k8s_quantity::Quantity;
-use kubectl_nodes::analyze;
 use kubectl_nodes::collect::Collected;
 use kubectl_nodes::model::{FaultKind, FaultScope, Inventory, ResourceClass};
 use kubectl_nodes::quantity;
@@ -25,47 +24,38 @@ struct DraFixture {
 fn classic_inventory() -> Inventory {
     let fixture: ClassicFixture =
         json::from_str(include_str!("fixtures/classic.json")).expect("classic fixture");
-    analyze(
-        Collected {
-            nodes: fixture.nodes,
-            pods: fixture.pods,
-            ..Collected::default()
-        },
-        &[],
-    )
-    .expect("analyze classic")
+    let collected = Collected {
+        nodes: fixture.nodes,
+        pods: fixture.pods,
+        ..Collected::default()
+    };
+    collected.analyze(&[]).expect("analyze classic")
 }
 
 fn dra_inventory() -> Inventory {
     let fixture: DraFixture =
         json::from_str(include_str!("fixtures/dra.json")).expect("dra fixture");
-    analyze(
-        Collected {
-            nodes: fixture.nodes,
-            pods: fixture.pods,
-            slices: fixture.slices,
-            claims: fixture.claims,
-            warnings: Vec::new(),
-        },
-        &[],
-    )
-    .expect("analyze dra")
+    let collected = Collected {
+        nodes: fixture.nodes,
+        pods: fixture.pods,
+        slices: fixture.slices,
+        claims: fixture.claims,
+        warnings: Vec::new(),
+    };
+    collected.analyze(&[]).expect("analyze dra")
 }
 
 fn faults_inventory() -> Inventory {
     let fixture: DraFixture =
         json::from_str(include_str!("fixtures/faults.json")).expect("faults fixture");
-    analyze(
-        Collected {
-            nodes: fixture.nodes,
-            pods: fixture.pods,
-            slices: fixture.slices,
-            claims: fixture.claims,
-            warnings: Vec::new(),
-        },
-        &[],
-    )
-    .expect("analyze faults")
+    let collected = Collected {
+        nodes: fixture.nodes,
+        pods: fixture.pods,
+        slices: fixture.slices,
+        claims: fixture.claims,
+        warnings: Vec::new(),
+    };
+    collected.analyze(&[]).expect("analyze faults")
 }
 
 fn row<'a>(
@@ -279,19 +269,18 @@ fn quantity_strings_are_canonical_in_fixture_output() {
 fn selected_nodes_limit_dra_and_classic_output() {
     let fixture: ClassicFixture =
         json::from_str(include_str!("fixtures/classic.json")).expect("fixture");
-    let inventory = analyze(
-        Collected {
-            nodes: fixture.nodes,
-            pods: fixture.pods,
-            ..Collected::default()
-        },
-        &["missing".to_string()],
-    )
-    .expect_err("missing node");
+    let collected = Collected {
+        nodes: fixture.nodes,
+        pods: fixture.pods,
+        ..Collected::default()
+    };
+    let inventory = collected
+        .analyze(&["missing".to_string()])
+        .expect_err("missing node");
     assert!(inventory.to_string().contains("missing"));
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn assert_quantity(name: &str, value: &Quantity) {
     assert!(!value.to_string().is_empty(), "{name}");
 }

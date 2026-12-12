@@ -4,7 +4,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("failed to load Kubernetes configuration: {0}")]
-    Config(String),
+    Config(kube::Error),
 
     #[error("failed to list {resource}: {source}")]
     List {
@@ -32,4 +32,11 @@ pub enum Error {
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl Error {
+    pub fn list<T: k8s_openapi::Resource>(source: kube::Error) -> Self {
+        let resource = T::URL_PATH_SEGMENT;
+        Self::List { resource, source }
+    }
 }

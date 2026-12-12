@@ -317,7 +317,7 @@ mod tests {
                 dra_devices: vec![],
                 pending_claims: vec![],
             }],
-            ClusterWide::default(),
+            default(),
             vec![model::Warning {
                 code: "dra-unavailable".to_string(),
                 message: "missing".to_string(),
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn empty_inventory_renders_nothing() {
-        let empty = Inventory::new(vec![], ClusterWide::default(), vec![]);
+        let empty = Inventory::new(vec![], default(), vec![]);
         assert!(render(&empty).is_empty());
     }
 }

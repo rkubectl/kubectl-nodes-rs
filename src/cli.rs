@@ -34,16 +34,6 @@ pub struct Args {
     pub no_dra: bool,
 }
 
-impl Args {
-    pub fn options(&self) -> kube::config::KubeConfigOptions {
-        let context = self.context.clone();
-        kube::config::KubeConfigOptions {
-            context,
-            ..default()
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum OutputFormat {
     Table,

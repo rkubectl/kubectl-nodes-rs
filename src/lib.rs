@@ -1,9 +1,9 @@
 #![doc = include_str!("../README.md")]
+#![warn(clippy::use_self)]
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::io;
-use std::io::Write;
 use std::path::PathBuf;
 
 use k8s_openapi::api::core::v1 as corev1;
@@ -11,10 +11,22 @@ use k8s_openapi::api::resource::v1 as resourcev1;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity as K8sQuantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1 as metav1;
 use k8s_quantity::Quantity;
-use serde::{Deserialize, Serialize};
+use kube::ResourceExt;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json as json;
 
 pub use error::Error;
+
+use model::ClusterWide;
+use model::DraDevice;
+use model::Fault;
+use model::Inventory;
+use model::NodeInventory;
+use model::ResourceClass;
+
+use collect::Collector;
+use ext::ClusterReader;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -29,86 +41,14 @@ pub mod model;
 pub mod quantity;
 pub mod render;
 
-use model::ClusterWide;
-use model::DraDevice;
-use model::Fault;
-use model::Inventory;
-use model::NodeInventory;
-use model::ResourceClass;
-
-/// Analyze already-collected objects into the normalized inventory.
-pub fn analyze(collected: collect::Collected, requested: &[String]) -> Result<Inventory> {
-    let collect::Collected {
-        nodes,
-        pods,
-        slices,
-        claims,
-        mut warnings,
-    } = collected;
-    let nodes = collect::select_nodes(nodes, requested)?;
-    let dra = dra::analyze(&nodes, &pods, &slices, &claims, &mut warnings)?;
-
-    let mut node_inventories = Vec::new();
-    for node in &nodes {
-        let name = node.metadata.name.clone().unwrap_or_default();
-        let resources = classic::build_resources(node, &pods, &mut warnings)?;
-        let (status, schedulable, conditions, node_faults) = faults::node_status_and_faults(node);
-        let dra_devices = dra.by_node.get(&name).cloned().unwrap_or_default();
-        let pending_claims = dra.pending_by_node.get(&name).cloned().unwrap_or_default();
-
-        node_inventories.push(NodeInventory {
-            name,
-            uid: node.metadata.uid.clone().unwrap_or_default(),
-            status,
-            schedulable,
-            conditions,
-            faults: node_faults,
-            resources,
-            dra_devices,
-            pending_claims,
-        });
-    }
-
-    warnings.sort_by(|left, right| (&left.code, &left.message).cmp(&(&right.code, &right.message)));
-
-    Ok(Inventory::new(
-        node_inventories,
-        ClusterWide {
-            dra_devices: dra.cluster,
-            pending_claims: dra.pending_cluster,
-        },
-        warnings,
-    ))
-}
+mod ext;
 
 /// Run the plugin using a real Kubernetes client and process stdout/stderr.
 pub async fn run(args: cli::Args) -> Result<()> {
-    let client = client::build_client(&args).await?;
+    let client = args.build_client().await.map_err(Error::Config)?;
     let mut stdout = std::io::stdout();
     let mut stderr = std::io::stderr();
-    run_with_client(args, client, &mut stdout, &mut stderr).await
-}
-
-/// Run the plugin with an injected client, writing to the supplied streams.
-pub async fn run_with_client(
-    args: cli::Args,
-    client: kube::Client,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> Result<()> {
-    let collected = collect::collect(client, args.selector.as_deref(), args.no_dra).await?;
-    run_with_collected(args, collected, stdout, stderr).await
-}
-
-/// Fixture-injectable path used by integration tests and future callers.
-pub async fn run_with_collected(
-    args: cli::Args,
-    collected: collect::Collected,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> Result<()> {
-    let inventory = analyze(collected, &args.nodes)?;
-    render::write(&args, &inventory, stdout, stderr)
+    args.run_with_client(client, &mut stdout, &mut stderr).await
 }
 
 fn default<T: Default>() -> T {
@@ -153,15 +93,12 @@ mod tests {
 
     #[test]
     fn analyze_assembles_nodes_resources_and_faults() {
-        let inventory = analyze(
-            collect::Collected {
-                nodes: vec![node("node-a")],
-                pods: vec![pod("p1", "node-a")],
-                ..collect::Collected::default()
-            },
-            &[],
-        )
-        .expect("analyze");
+        let collected = collect::Collected {
+            nodes: vec![node("node-a")],
+            pods: vec![pod("p1", "node-a")],
+            ..default()
+        };
+        let inventory = collected.analyze(&[]).expect("analyze");
 
         assert_eq!(inventory.nodes.len(), 1);
         assert_eq!(inventory.nodes[0].name, "node-a");
@@ -173,7 +110,7 @@ mod tests {
         assert_eq!(cpu.allocated.to_string(), "500m");
         assert_eq!(cpu.free.to_string(), "3500m");
         assert!(inventory.warnings.is_empty());
-        assert_eq!(inventory.cluster_wide, ClusterWide::default());
+        assert_eq!(inventory.cluster_wide, default());
     }
 
     #[tokio::test]
@@ -189,11 +126,11 @@ mod tests {
         let collected = collect::Collected {
             nodes: vec![node("node-a")],
             pods: vec![pod("p1", "node-a")],
-            ..collect::Collected::default()
+            ..default()
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        run_with_collected(args, collected, &mut stdout, &mut stderr)
+        args.run_with_collected(collected, &mut stdout, &mut stderr)
             .await
             .expect("run");
         assert!(stderr.is_empty());
@@ -203,14 +140,13 @@ mod tests {
 
     #[test]
     fn missing_requested_node_fails() {
-        let error = analyze(
-            collect::Collected {
-                nodes: vec![node("node-a")],
-                ..collect::Collected::default()
-            },
-            &["node-b".to_string()],
-        )
-        .expect_err("missing node");
+        let collected = collect::Collected {
+            nodes: vec![node("node-a")],
+            ..default()
+        };
+        let error = collected
+            .analyze(&["node-b".to_string()])
+            .expect_err("missing node");
         assert!(error.to_string().contains("node-b"));
     }
 }
