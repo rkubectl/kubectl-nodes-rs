@@ -38,7 +38,7 @@ impl cli::Args {
         stdout: &mut dyn io::Write,
         stderr: &mut dyn io::Write,
     ) -> Result<()> {
-        let inventory = collected.analyze(&self.nodes)?;
+        let inventory = collected.analyze(&self.nodes, &self.group_by)?;
         self.write(&inventory, stdout, stderr)
     }
 
@@ -98,6 +98,7 @@ users:
             selector: None,
             context: Some("sample".to_string()),
             kubeconfig: Some(file.path().to_path_buf()),
+            group_by: cli::GroupBy::default(),
             no_dra: false,
         };
 
@@ -114,6 +115,7 @@ users:
             selector: None,
             context: Some("does-not-exist".to_string()),
             kubeconfig: Some(file.path().to_path_buf()),
+            group_by: cli::GroupBy::default(),
             no_dra: false,
         };
 

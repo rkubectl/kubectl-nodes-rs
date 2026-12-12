@@ -13,6 +13,7 @@ fn help_lists_flags() {
         .success()
         .stdout(predicate::str::contains("--output"))
         .stdout(predicate::str::contains("--selector"))
+        .stdout(predicate::str::contains("--group-by"))
         .stdout(predicate::str::contains("--no-dra"));
 }
 
@@ -33,6 +34,16 @@ fn invalid_output_format_is_usage_error() {
         .failure()
         .code(2)
         .stderr(predicate::str::contains("invalid value"));
+}
+
+#[test]
+fn invalid_group_by_is_usage_error() {
+    plugin()
+        .args(["--group-by", "driver,wat"])
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("unsupported group key"));
 }
 
 #[test]

@@ -88,7 +88,7 @@ pub struct Collected {
 
 impl Collected {
     /// Analyze already-collected objects into the normalized inventory.
-    pub fn analyze(self, requested: &[String]) -> Result<Inventory> {
+    pub fn analyze(self, requested: &[String], group_by: &cli::GroupBy) -> Result<Inventory> {
         let Self {
             nodes,
             pods,
@@ -98,6 +98,11 @@ impl Collected {
         } = self;
         let nodes = select_nodes(nodes, requested)?;
         let dra = dra::analyze(&nodes, &pods, &slices, &claims, &mut warnings)?;
+        let dra_groups = if group_by.is_detailed() {
+            Vec::new()
+        } else {
+            dra::group_devices(&dra.by_node, &dra.cluster, group_by.keys())?
+        };
 
         let mut node_inventories = Vec::new();
         for node in &nodes {
@@ -132,7 +137,8 @@ impl Collected {
                 pending_claims: dra.pending_cluster,
             },
             warnings,
-        ))
+        )
+        .with_dra_groups(dra_groups))
     }
 }
 

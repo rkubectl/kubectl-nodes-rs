@@ -29,7 +29,9 @@ fn classic_inventory() -> Inventory {
         pods: fixture.pods,
         ..Collected::default()
     };
-    collected.analyze(&[]).expect("analyze classic")
+    collected
+        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .expect("analyze classic")
 }
 
 fn dra_inventory() -> Inventory {
@@ -42,7 +44,9 @@ fn dra_inventory() -> Inventory {
         claims: fixture.claims,
         warnings: Vec::new(),
     };
-    collected.analyze(&[]).expect("analyze dra")
+    collected
+        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .expect("analyze dra")
 }
 
 fn faults_inventory() -> Inventory {
@@ -55,7 +59,9 @@ fn faults_inventory() -> Inventory {
         claims: fixture.claims,
         warnings: Vec::new(),
     };
-    collected.analyze(&[]).expect("analyze faults")
+    collected
+        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .expect("analyze faults")
 }
 
 fn row<'a>(
@@ -189,6 +195,38 @@ fn dra_fixture_separates_nodes_cluster_pools_and_faults() {
     );
 }
 
+#[test]
+fn dra_groups_driver_and_type_by_scope() {
+    let inventory = dra_inventory();
+    assert_eq!(inventory.dra_groups.len(), 2);
+
+    let node_group = inventory
+        .dra_groups
+        .iter()
+        .find(|group| group.scope == "node")
+        .expect("node group");
+    assert_eq!(node_group.group["driver"], "gpu.example.com");
+    assert_eq!(node_group.group["type"], "gpu");
+    assert_eq!(node_group.devices, 5);
+    assert_eq!(node_group.allocated, 3);
+    assert_eq!(node_group.free, 2);
+    assert_eq!(node_group.faulty, 2);
+    assert_eq!(node_group.capacity["memory"].to_string(), "360Gi");
+
+    let cluster_group = inventory
+        .dra_groups
+        .iter()
+        .find(|group| group.scope == "cluster")
+        .expect("cluster group");
+    assert_eq!(cluster_group.group["driver"], "net.example.com");
+    assert_eq!(cluster_group.group["type"], "nic");
+    assert_eq!(cluster_group.devices, 1);
+    assert_eq!(cluster_group.allocated, 1);
+    assert_eq!(cluster_group.free, 0);
+    assert_eq!(cluster_group.faulty, 0);
+    assert_eq!(cluster_group.capacity["bandwidth"].to_string(), "100G");
+}
+
 trait InventoryExt {
     fn by_node_has_no_cluster_device(&self) -> bool;
 }
@@ -275,7 +313,10 @@ fn selected_nodes_limit_dra_and_classic_output() {
         ..Collected::default()
     };
     let inventory = collected
-        .analyze(&["missing".to_string()])
+        .analyze(
+            &["missing".to_string()],
+            &kubectl_nodes::cli::GroupBy::default(),
+        )
         .expect_err("missing node");
     assert!(inventory.to_string().contains("missing"));
 }

@@ -48,7 +48,9 @@
             "memory": "0"
           },
           "shareable": false,
-          "attributes": {},
+          "attributes": {
+            "type": "gpu"
+          },
           "allocations": [
             {
               "claim": {
@@ -90,7 +92,9 @@
             "memory": "0"
           },
           "shareable": false,
-          "attributes": {},
+          "attributes": {
+            "type": "gpu"
+          },
           "allocations": [
             {
               "claim": {
@@ -169,7 +173,9 @@
             "memory": "80Gi"
           },
           "shareable": false,
-          "attributes": {},
+          "attributes": {
+            "type": "gpu"
+          },
           "allocations": [],
           "faults": [
             {
@@ -205,7 +211,9 @@
             "memory": "0"
           },
           "shareable": true,
-          "attributes": {},
+          "attributes": {
+            "type": "gpu"
+          },
           "allocations": [
             {
               "claim": {
@@ -295,7 +303,9 @@
             "memory": "0"
           },
           "shareable": false,
-          "attributes": {},
+          "attributes": {
+            "type": "gpu"
+          },
           "allocations": [],
           "faults": []
         }
@@ -322,7 +332,9 @@
           "bandwidth": "0"
         },
         "shareable": false,
-        "attributes": {},
+        "attributes": {
+          "type": "nic"
+        },
         "allocations": [
           {
             "claim": {
@@ -353,5 +365,35 @@
     ],
     "pendingClaims": []
   },
+  "draGroups": [
+    {
+      "scope": "node",
+      "group": {
+        "driver": "gpu.example.com",
+        "type": "gpu"
+      },
+      "devices": 5,
+      "allocated": 3,
+      "free": 2,
+      "faulty": 2,
+      "capacity": {
+        "memory": "360Gi"
+      }
+    },
+    {
+      "scope": "cluster",
+      "group": {
+        "driver": "net.example.com",
+        "type": "nic"
+      },
+      "devices": 1,
+      "allocated": 1,
+      "free": 0,
+      "faulty": 0,
+      "capacity": {
+        "bandwidth": "100G"
+      }
+    }
+  ],
   "warnings": []
 }

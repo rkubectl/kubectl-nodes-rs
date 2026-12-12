@@ -11,6 +11,7 @@ pub struct Inventory {
     pub schema_version: String,
     pub nodes: Vec<NodeInventory>,
     pub cluster_wide: ClusterWide,
+    pub dra_groups: Vec<DraGroup>,
     pub warnings: Vec<Warning>,
 }
 
@@ -24,9 +25,31 @@ impl Inventory {
             schema_version: SCHEMA_VERSION.to_string(),
             nodes,
             cluster_wide,
+            dra_groups: Vec::new(),
             warnings,
         }
     }
+
+    pub fn with_dra_groups(mut self, dra_groups: Vec<DraGroup>) -> Self {
+        self.dra_groups = dra_groups;
+        self
+    }
+}
+
+/// Aggregated DRA devices for one grouping key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraGroup {
+    /// `node` for node-local devices, `cluster` for cluster-wide devices.
+    pub scope: String,
+    /// Group-key name to value, for example `{"driver": "gpu.nvidia.com", "type": "gpu"}`.
+    pub group: BTreeMap<String, String>,
+    pub devices: usize,
+    pub allocated: usize,
+    pub free: usize,
+    pub faulty: usize,
+    #[serde(with = "quantity::wire_map")]
+    pub capacity: BTreeMap<String, Quantity>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -312,6 +335,7 @@ mod tests {
             "80Gi"
         );
         assert!(json["clusterWide"].is_object());
+        assert!(json["draGroups"].is_array());
         assert!(json["warnings"].is_array());
     }
 

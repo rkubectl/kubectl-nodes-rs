@@ -3,10 +3,21 @@
     {
       "apiVersion": "v1",
       "kind": "Node",
-      "metadata": {"name": "node-a", "uid": "node-a"},
+      "metadata": {
+        "name": "node-a",
+        "uid": "node-a"
+      },
       "status": {
-        "capacity": {"cpu": "4", "memory": "8Gi", "pods": "20"},
-        "allocatable": {"cpu": "4", "memory": "8Gi", "pods": "20"},
+        "capacity": {
+          "cpu": "4",
+          "memory": "8Gi",
+          "pods": "20"
+        },
+        "allocatable": {
+          "cpu": "4",
+          "memory": "8Gi",
+          "pods": "20"
+        },
         "conditions": [
           {
             "type": "Ready",
@@ -25,22 +36,54 @@
     {
       "apiVersion": "v1",
       "kind": "Node",
-      "metadata": {"name": "node-b", "uid": "node-b"},
-      "spec": {"unschedulable": true},
+      "metadata": {
+        "name": "node-b",
+        "uid": "node-b"
+      },
+      "spec": {
+        "unschedulable": true
+      },
       "status": {
-        "capacity": {"cpu": "4", "memory": "8Gi", "pods": "20"},
-        "allocatable": {"cpu": "4", "memory": "8Gi", "pods": "20"},
-        "conditions": [{"type": "Ready", "status": "True"}]
+        "capacity": {
+          "cpu": "4",
+          "memory": "8Gi",
+          "pods": "20"
+        },
+        "allocatable": {
+          "cpu": "4",
+          "memory": "8Gi",
+          "pods": "20"
+        },
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ]
       }
     },
     {
       "apiVersion": "v1",
       "kind": "Node",
-      "metadata": {"name": "node-c", "uid": "node-c"},
+      "metadata": {
+        "name": "node-c",
+        "uid": "node-c"
+      },
       "status": {
-        "capacity": {"cpu": "8", "nvidia.com/gpu": "4"},
-        "allocatable": {"cpu": "8", "nvidia.com/gpu": "2"},
-        "conditions": [{"type": "Ready", "status": "True"}]
+        "capacity": {
+          "cpu": "8",
+          "nvidia.com/gpu": "4"
+        },
+        "allocatable": {
+          "cpu": "8",
+          "nvidia.com/gpu": "2"
+        },
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ]
       }
     }
   ],
@@ -48,46 +91,90 @@
     {
       "apiVersion": "v1",
       "kind": "Pod",
-      "metadata": {"name": "pod-a", "namespace": "ml", "uid": "pod-a"},
+      "metadata": {
+        "name": "pod-a",
+        "namespace": "ml",
+        "uid": "pod-a"
+      },
       "spec": {
         "nodeName": "node-a",
         "containers": [
           {
             "name": "c",
             "image": "example",
-            "resources": {"requests": {"cpu": "500m"}}
+            "resources": {
+              "requests": {
+                "cpu": "500m"
+              }
+            }
           }
         ],
-        "resourceClaims": [{"name": "gpu", "resourceClaimName": "bad"}]
+        "resourceClaims": [
+          {
+            "name": "gpu",
+            "resourceClaimName": "bad"
+          }
+        ]
       },
-      "status": {"phase": "Running"}
+      "status": {
+        "phase": "Running"
+      }
     }
   ],
   "slices": [
     {
       "apiVersion": "resource.k8s.io/v1",
       "kind": "ResourceSlice",
-      "metadata": {"name": "node-a-gpu"},
+      "metadata": {
+        "name": "node-a-gpu"
+      },
       "spec": {
         "driver": "gpu.example.com",
-        "pool": {"name": "node-a-gpu", "generation": 1, "resourceSliceCount": 1},
+        "pool": {
+          "name": "node-a-gpu",
+          "generation": 1,
+          "resourceSliceCount": 1
+        },
         "nodeName": "node-a",
         "devices": [
           {
             "name": "bad",
-            "capacity": {"memory": {"value": "80Gi"}},
+            "capacity": {
+              "memory": {
+                "value": "80Gi"
+              }
+            },
             "taints": [
               {
                 "key": "gpu.example.com/health",
                 "value": "unhealthy",
                 "effect": "NoSchedule"
               }
-            ]
+            ],
+            "attributes": {
+              "type": {
+                "string": "gpu"
+              }
+            }
           },
           {
             "name": "benign",
-            "capacity": {"memory": {"value": "80Gi"}},
-            "taints": [{"key": "maintenance", "effect": "None"}]
+            "capacity": {
+              "memory": {
+                "value": "80Gi"
+              }
+            },
+            "taints": [
+              {
+                "key": "maintenance",
+                "effect": "None"
+              }
+            ],
+            "attributes": {
+              "type": {
+                "string": "gpu"
+              }
+            }
           }
         ]
       }
@@ -97,11 +184,21 @@
     {
       "apiVersion": "resource.k8s.io/v1",
       "kind": "ResourceClaim",
-      "metadata": {"name": "bad", "namespace": "ml", "uid": "claim-bad"},
+      "metadata": {
+        "name": "bad",
+        "namespace": "ml",
+        "uid": "claim-bad"
+      },
       "spec": {
         "devices": {
           "requests": [
-            {"name": "gpu", "exactly": {"deviceClassName": "gpu", "count": 1}}
+            {
+              "name": "gpu",
+              "exactly": {
+                "deviceClassName": "gpu",
+                "count": 1
+              }
+            }
           ]
         }
       },
@@ -114,7 +211,9 @@
                 "pool": "node-a-gpu",
                 "device": "bad",
                 "request": "gpu",
-                "bindingFailureConditions": ["BindingFailed"]
+                "bindingFailureConditions": [
+                  "BindingFailed"
+                ]
               }
             ]
           }
@@ -143,7 +242,12 @@
           }
         ],
         "reservedFor": [
-          {"apiGroup": "", "resource": "pods", "name": "pod-a", "uid": "pod-a"}
+          {
+            "apiGroup": "",
+            "resource": "pods",
+            "name": "pod-a",
+            "uid": "pod-a"
+          }
         ]
       }
     }

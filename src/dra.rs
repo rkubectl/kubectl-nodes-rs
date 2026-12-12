@@ -334,6 +334,113 @@ pub fn analyze(
     Ok(inventory)
 }
 
+#[derive(Debug, Default)]
+struct GroupBuilder {
+    scope: String,
+    group: BTreeMap<String, String>,
+    devices: usize,
+    allocated: usize,
+    free: usize,
+    faulty: usize,
+    capacity: BTreeMap<String, Quantity>,
+}
+
+type GroupMap = BTreeMap<(u8, Vec<(cli::GroupKey, String)>), GroupBuilder>;
+
+impl GroupBuilder {
+    fn new(scope: &str, keys: &[cli::GroupKey], device: &DraDevice) -> Self {
+        Self {
+            scope: scope.to_string(),
+            group: keys
+                .iter()
+                .map(|key| (key.as_str().to_string(), group_value(device, *key)))
+                .collect(),
+            ..default()
+        }
+    }
+}
+
+fn group_value(device: &DraDevice, key: cli::GroupKey) -> String {
+    match key {
+        cli::GroupKey::Driver => device.driver.clone(),
+        cli::GroupKey::Type => device
+            .attributes
+            .get("type")
+            .and_then(json::Value::as_str)
+            .unwrap_or("unknown")
+            .to_string(),
+        cli::GroupKey::Pool => device.pool.clone(),
+        cli::GroupKey::Name => device.name.clone(),
+    }
+}
+
+/// Aggregate DRA devices by the selected grouping keys and scope.
+pub fn group_devices(
+    by_node: &BTreeMap<String, Vec<DraDevice>>,
+    cluster: &[DraDevice],
+    keys: &[cli::GroupKey],
+) -> Result<Vec<model::DraGroup>> {
+    let mut groups: GroupMap = BTreeMap::new();
+
+    for device in by_node.values().flatten() {
+        add_to_group(&mut groups, "node", 0, device, keys)?;
+    }
+    for device in cluster {
+        add_to_group(&mut groups, "cluster", 1, device, keys)?;
+    }
+
+    Ok(groups
+        .into_values()
+        .map(|group| model::DraGroup {
+            scope: group.scope,
+            group: group.group,
+            devices: group.devices,
+            allocated: group.allocated,
+            free: group.free,
+            faulty: group.faulty,
+            capacity: group.capacity,
+        })
+        .collect())
+}
+
+fn add_to_group(
+    groups: &mut GroupMap,
+    scope: &str,
+    scope_rank: u8,
+    device: &DraDevice,
+    keys: &[cli::GroupKey],
+) -> Result<()> {
+    let group_key = keys
+        .iter()
+        .map(|key| (*key, group_value(device, *key)))
+        .collect::<Vec<_>>();
+    let entry = groups
+        .entry((scope_rank, group_key))
+        .or_insert_with(|| GroupBuilder::new(scope, keys, device));
+
+    entry.devices += 1;
+    let zero = quantity::zero();
+    if device.allocated.values().any(|value| value > &zero) {
+        entry.allocated += 1;
+    }
+    if device.free.values().any(|value| value > &zero) {
+        entry.free += 1;
+    }
+    if !device.faults.is_empty() {
+        entry.faulty += 1;
+    }
+    for (name, value) in &device.capacity {
+        quantity::add_to(
+            &mut entry.capacity,
+            name,
+            value.clone(),
+            &format!("DRA group {scope}/{}", device.driver),
+        )?;
+    }
+
+    Ok(())
+}
+
 fn pod_ref(pod: &corev1::Pod) -> Option<model::PodRef> {
     Some(model::PodRef {
         namespace: pod.namespace()?,

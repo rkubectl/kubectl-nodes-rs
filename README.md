@@ -56,6 +56,9 @@ kubectl nodes node-a node-b
 kubectl nodes -l node-role.kubernetes.io/worker=
 kubectl nodes -o json
 kubectl nodes -o yaml
+kubectl nodes --group-by driver,type
+kubectl nodes --group-by pool
+kubectl nodes --group-by name
 kubectl nodes --no-dra
 kubectl nodes --context my-context
 kubectl nodes --kubeconfig ~/.kube/config
@@ -67,37 +70,51 @@ kubectl nodes --kubeconfig ~/.kube/config
 | `-l, --selector <SELECTOR>` | Node label selector. |
 | `--context <CONTEXT>` | Kubeconfig context. |
 | `--kubeconfig <PATH>` | Kubeconfig file. |
+| `--group-by <KEYS>` | DRA grouping keys: `driver`, `type`, `pool`, or `name`. Defaults to `driver,type`. |
 | `--no-dra` | Skip ResourceSlice and ResourceClaim reads. |
 
 Positional node names and `--selector` combine. A named node that does not
 exist is an error. `--no-dra` makes no DRA API calls and emits no DRA warning.
+`--group-by name` switches back to one row per DRA device.
 
 ## Human output
 
-The default table has one row per classic resource or DRA device:
+Classic resources are always listed per resource. DRA devices are summarized
+by default:
 
 ```text
-NODE    STATUS  RESOURCE                         CLASS     TOTAL   ALLOCATABLE  UNAVAILABLE  ALLOCATED  FREE    FAULTY  REASON
-node-a  Ready   cpu                              core      8       7500m        500m         2500m      5       -       -
-node-a  Ready   memory                           core      32Gi    30Gi         2Gi          6Gi        24Gi    -       -
-node-a  Ready   nvidia.com/gpu                   extended  4       4            -            2          2       -       -
-node-a  Ready   gpu.example.com/pool-a/gpu-0     dra       80Gi    -            -            80Gi       0       -       -
-node-a  Ready   gpu.example.com/pool-a/gpu-2     dra       80Gi    -            -            0          0       Yes     taint gpu.example.com/health: effect NoSchedule
-node-b  NotReady cpu                             core      4       4            -            0          4       -       -
+NODE    STATUS  RESOURCE         CLASS     TOTAL  ALLOCATABLE  UNAVAILABLE  ALLOCATED  FREE  FAULTY  REASON
+node-a  Ready   cpu              core      8      7500m        500m         2500m      5     -       -
+node-a  Ready   memory           core      32Gi   30Gi         2Gi          6Gi        24Gi  -       -
+node-a  Ready   nvidia.com/gpu   extended  4      4            -            2          2     -       -
+node-b  NotReady cpu             core      4      4            -            0          4     -       -
+
+DRA SUMMARY (grouped by driver,type)
+SCOPE         DRIVER           TYPE  DEVICES  ALLOCATED  FREE  FAULTY  CAPACITY
+node-local    gpu.example.com  gpu   8        6          2     1       memory=640Gi
+cluster-wide  net.example.com  nic   4        2          2     0       bandwidth=400G
+```
+
+`type` comes from the driver-published `attributes["type"]` string and falls
+back to `unknown`. Node-local and cluster-wide groups are kept separate.
+`ALLOCATED`, `FREE`, and `FAULTY` are device counts; they can overlap for
+shareable or faulty devices. `CAPACITY` is the sum per capacity key. `pool` is
+another useful grouping key when pools are not one-per-node; because pool names
+are scoped to a driver, `--group-by pool` implicitly includes `driver`.
+
+Use `--group-by name` for the detailed per-device view, including the cluster-wide
+DRA table:
+
+```text
+NODE    STATUS  RESOURCE                         CLASS  TOTAL         ALLOCATED     FREE          FAULTY  REASON
+node-a  Ready   gpu.example.com/pool-a/gpu-0     dra    memory=80Gi   memory=80Gi   memory=0      -       -
+node-a  Ready   gpu.example.com/pool-a/gpu-2     dra    memory=80Gi   memory=0      memory=0      Yes     taint gpu.example.com/health: effect NoSchedule
 ```
 
 Node-level faults appear once in a `NODE FAULTS` section after the main table.
-Cluster-wide DRA devices and pending claims get their own sections:
+Pending claims appear in their own section:
 
 ```text
-NODE FAULTS
-NODE    REASON
-node-a  KubeletNotReady: runtime down
-
-CLUSTER-WIDE DRA
-DRIVER           POOL          DEVICE      TOTAL  ALLOCATED  FREE  FAULTY  REASON
-net.example.com  pool-shared   shared-nic  100G   100G       0     -       -
-
 PENDING DRA CLAIMS
 SCOPE    NAMESPACE  CLAIM    NODE    RESERVED FOR
 node     ml         pending  node-a  ml/pending
@@ -105,7 +122,8 @@ node     ml         pending  node-a  ml/pending
 
 Empty cells are `-`. Ordering is deterministic: nodes by name, classic
 resources in `cpu`, `memory`, `ephemeral-storage`, `pods`, hugepage, then
-lexicographic order; devices by driver, pool, and name.
+lexicographic order; groups by scope and grouping keys; devices by driver,
+pool, and name in `--group-by name` mode.
 
 ## Machine output
 
@@ -163,6 +181,17 @@ stdout. Quantities are Kubernetes quantity strings. The shape is stable:
     }
   ],
   "clusterWide": {"draDevices": [], "pendingClaims": []},
+  "draGroups": [
+    {
+      "scope": "node",
+      "group": {"driver": "gpu.example.com", "type": "gpu"},
+      "devices": 8,
+      "allocated": 6,
+      "free": 2,
+      "faulty": 0,
+      "capacity": {"memory": "640Gi"}
+    }
+  ],
   "warnings": []
 }
 ```
@@ -177,6 +206,8 @@ stdout. Quantities are Kubernetes quantity strings. The shape is stable:
   usable device capacity for DRA. It never goes negative.
 - `faulty` and `faults` carry the source signal and reason.
 - `clusterWide` always exists, even when empty, so consumers get a stable shape.
+- `draGroups` contains the selected grouped view. `draDevices` always remains
+  available in detail; in `--group-by name` mode `draGroups` is empty.
 - `warnings` contains non-fatal collection/analysis issues such as an incomplete
   DRA pool.
 
@@ -197,6 +228,11 @@ highest generation, and excludes incomplete pools with a warning. Devices are
 attributed to a node when the slice or device names one. `allNodes` and
 `nodeSelector` pools are reported in the cluster-wide section and never inflate
 per-node totals.
+
+The summary groups node-local and cluster-wide devices separately. The default
+key is `driver,type`; `type` is read from `attributes["type"]` with an `unknown`
+fallback. `--group-by pool` and combinations such as `driver,pool,type` are
+supported. `--group-by name` means no aggregation: one row per device.
 
 Allocations come from `ResourceClaim.status.allocation.devices.results`.
 Exclusive devices consume their full capacity; shareable devices use

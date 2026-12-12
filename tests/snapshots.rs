@@ -29,7 +29,9 @@ fn load(name: &str) -> Inventory {
         claims: fixture.claims,
         warnings: Vec::new(),
     };
-    collected.analyze(&[]).expect("analyze")
+    collected
+        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .expect("analyze")
 }
 
 fn update() -> bool {
@@ -48,12 +50,28 @@ fn compare(name: &str, actual: &str) {
 
 #[test]
 fn table_snapshots() {
-    compare("classic.table.txt", &table::render(&load("classic")));
-    compare("dra.table.txt", &table::render(&load("dra")));
-    compare("faults.table.txt", &table::render(&load("faults")));
+    compare(
+        "classic.table.txt",
+        &table::render(&load("classic"), &kubectl_nodes::cli::GroupBy::default()),
+    );
+    compare(
+        "dra.table.txt",
+        &table::render(&load("dra"), &kubectl_nodes::cli::GroupBy::default()),
+    );
+    compare(
+        "dra-name.table.txt",
+        &table::render(&load("dra"), &"name".parse().unwrap()),
+    );
+    compare(
+        "faults.table.txt",
+        &table::render(&load("faults"), &kubectl_nodes::cli::GroupBy::default()),
+    );
     compare(
         "empty.table.txt",
-        &table::render(&Inventory::new(vec![], ClusterWide::default(), vec![])),
+        &table::render(
+            &Inventory::new(vec![], ClusterWide::default(), vec![]),
+            &kubectl_nodes::cli::GroupBy::default(),
+        ),
     );
 }
 

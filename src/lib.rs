@@ -98,7 +98,9 @@ mod tests {
             pods: vec![pod("p1", "node-a")],
             ..default()
         };
-        let inventory = collected.analyze(&[]).expect("analyze");
+        let inventory = collected
+            .analyze(&[], &cli::GroupBy::default())
+            .expect("analyze");
 
         assert_eq!(inventory.nodes.len(), 1);
         assert_eq!(inventory.nodes[0].name, "node-a");
@@ -121,6 +123,7 @@ mod tests {
             selector: None,
             context: None,
             kubeconfig: None,
+            group_by: cli::GroupBy::default(),
             no_dra: false,
         };
         let collected = collect::Collected {
@@ -145,7 +148,7 @@ mod tests {
             ..default()
         };
         let error = collected
-            .analyze(&["node-b".to_string()])
+            .analyze(&["node-b".to_string()], &cli::GroupBy::default())
             .expect_err("missing node");
         assert!(error.to_string().contains("node-b"));
     }

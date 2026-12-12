@@ -112,7 +112,7 @@ fn device_reason(device: &DraDevice) -> String {
     fault_summary(&device.faults)
 }
 
-fn render_main(inventory: &Inventory) -> String {
+fn render_main(inventory: &Inventory, group_by: &cli::GroupBy) -> String {
     let mut rows = Vec::new();
     for node in &inventory.nodes {
         for resource in &node.resources {
@@ -141,27 +141,29 @@ fn render_main(inventory: &Inventory) -> String {
                 },
             });
         }
-        for device in &node.dra_devices {
-            rows.push(MainRow {
-                node: node.name.clone(),
-                status: status(node),
-                resource: format!("{}/{}/{}", device.driver, device.pool, device.name),
-                class: "dra".to_string(),
-                total: quantity_map(&device.capacity),
-                allocatable: "-".to_string(),
-                unavailable: "-".to_string(),
-                allocated: quantity_map(&device.allocated),
-                free: quantity_map(&device.free),
-                faulty: if device.faults.is_empty() { "-" } else { "Yes" }.to_string(),
-                reason: {
-                    let reason = device_reason(device);
-                    if reason.is_empty() {
-                        "-".to_string()
-                    } else {
-                        reason
-                    }
-                },
-            });
+        if group_by.is_detailed() {
+            for device in &node.dra_devices {
+                rows.push(MainRow {
+                    node: node.name.clone(),
+                    status: status(node),
+                    resource: format!("{}/{}/{}", device.driver, device.pool, device.name),
+                    class: "dra".to_string(),
+                    total: quantity_map(&device.capacity),
+                    allocatable: "-".to_string(),
+                    unavailable: "-".to_string(),
+                    allocated: quantity_map(&device.allocated),
+                    free: quantity_map(&device.free),
+                    faulty: if device.faults.is_empty() { "-" } else { "Yes" }.to_string(),
+                    reason: {
+                        let reason = device_reason(device);
+                        if reason.is_empty() {
+                            "-".to_string()
+                        } else {
+                            reason
+                        }
+                    },
+                });
+            }
         }
     }
 
@@ -185,6 +187,81 @@ fn render_node_faults(inventory: &Inventory) -> String {
         return String::new();
     }
     format!("NODE FAULTS\n{}", Table::new(rows).with(Style::blank()))
+}
+
+fn scope_label(scope: &str) -> String {
+    match scope {
+        "node" => "node-local".to_string(),
+        "cluster" => "cluster-wide".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn text_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    let mut widths: Vec<usize> = headers.iter().map(|header| header.len()).collect();
+    for row in rows {
+        for (index, cell) in row.iter().enumerate() {
+            widths[index] = widths[index].max(cell.len());
+        }
+    }
+
+    let mut output = String::new();
+    let header_cells: Vec<String> = headers.iter().map(|header| (*header).to_string()).collect();
+    append_row(&mut output, &header_cells, &widths);
+    for row in rows {
+        append_row(&mut output, row, &widths);
+    }
+    output
+}
+
+fn append_row(output: &mut String, cells: &[String], widths: &[usize]) {
+    for (index, cell) in cells.iter().enumerate() {
+        if index > 0 {
+            output.push_str("  ");
+        }
+        output.push_str(&format!("{cell:<width$}", width = widths[index]));
+    }
+    while output.ends_with(' ') {
+        output.pop();
+    }
+    output.push('\n');
+}
+
+fn render_dra_summary(inventory: &Inventory, group_by: &cli::GroupBy) -> String {
+    if group_by.is_detailed() || inventory.dra_groups.is_empty() {
+        return String::new();
+    }
+
+    let keys = group_by.keys();
+    let mut headers: Vec<&str> = vec!["SCOPE"];
+    headers.extend(keys.iter().map(|key| key.header()));
+    headers.extend(["DEVICES", "ALLOCATED", "FREE", "FAULTY", "CAPACITY"]);
+
+    let rows: Vec<Vec<String>> = inventory
+        .dra_groups
+        .iter()
+        .map(|group| {
+            let mut row = vec![scope_label(&group.scope)];
+            row.extend(keys.iter().map(|key| {
+                group
+                    .group
+                    .get(key.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| "unknown".to_string())
+            }));
+            row.push(group.devices.to_string());
+            row.push(group.allocated.to_string());
+            row.push(group.free.to_string());
+            row.push(group.faulty.to_string());
+            row.push(quantity_map(&group.capacity));
+            row
+        })
+        .collect();
+
+    format!(
+        "DRA SUMMARY (grouped by {group_by})\n{}",
+        text_table(&headers, &rows)
+    )
 }
 
 fn render_cluster(inventory: &Inventory) -> String {
@@ -259,15 +336,22 @@ fn render_pending(inventory: &Inventory) -> String {
 }
 
 /// Render the complete human-readable report.
-pub fn render(inventory: &Inventory) -> String {
+pub fn render(inventory: &Inventory, group_by: &cli::GroupBy) -> String {
+    let cluster = if group_by.is_detailed() {
+        render_cluster(inventory)
+    } else {
+        String::new()
+    };
     let sections: Vec<String> = [
-        render_main(inventory),
+        render_main(inventory, group_by),
         render_node_faults(inventory),
-        render_cluster(inventory),
+        render_dra_summary(inventory, group_by),
+        cluster,
         render_pending(inventory),
     ]
     .into_iter()
     .filter(|section| !section.is_empty())
+    .map(|section| section.trim_end().to_string())
     .collect();
 
     if sections.is_empty() {
@@ -327,7 +411,7 @@ mod tests {
 
     #[test]
     fn table_has_columns_and_node_fault_once() {
-        let text = render(&inventory());
+        let text = render(&inventory(), &cli::GroupBy::default());
         assert!(text.contains("NODE"));
         assert!(text.contains("ALLOCATABLE"));
         assert!(text.contains("node-a"));
@@ -339,6 +423,6 @@ mod tests {
     #[test]
     fn empty_inventory_renders_nothing() {
         let empty = Inventory::new(vec![], default(), vec![]);
-        assert!(render(&empty).is_empty());
+        assert!(render(&empty, &cli::GroupBy::default()).is_empty());
     }
 }
