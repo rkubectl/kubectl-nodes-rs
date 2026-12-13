@@ -346,8 +346,8 @@ mod tests {
         let from_json: Inventory = json::from_str(&json).expect("json parse");
         assert_eq!(from_json, inventory);
 
-        let yaml = serde_saphyr::to_string(&inventory).expect("yaml");
-        let from_yaml: Inventory = serde_saphyr::from_str(&yaml).expect("yaml parse");
+        let yaml = yaml::to_string(&inventory).expect("yaml");
+        let from_yaml: Inventory = yaml::from_str(&yaml).expect("yaml parse");
         assert_eq!(from_yaml, inventory);
     }
 }

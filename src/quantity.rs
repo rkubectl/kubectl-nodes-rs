@@ -246,8 +246,8 @@ mod tests {
         let from_json: Sample = json::from_str(&json).expect("json parse");
         assert_eq!(from_json, sample);
 
-        let yaml = serde_saphyr::to_string(&sample).expect("yaml");
-        let from_yaml: Sample = serde_saphyr::from_str(&yaml).expect("yaml parse");
+        let yaml = yaml::to_string(&sample).expect("yaml");
+        let from_yaml: Sample = yaml::from_str(&yaml).expect("yaml parse");
         assert_eq!(from_yaml, sample);
     }
 }

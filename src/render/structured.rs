@@ -13,8 +13,7 @@ impl Inventory {
 
     /// Serialize the inventory as YAML with a trailing newline.
     pub fn to_yaml(&self) -> Result<String> {
-        let mut text =
-            serde_saphyr::to_string(self).map_err(|error| Error::Render(error.to_string()))?;
+        let mut text = yaml::to_string(self).map_err(|error| Error::Render(error.to_string()))?;
         if !text.ends_with('\n') {
             text.push('\n');
         }
@@ -57,7 +56,7 @@ mod tests {
     fn yaml_round_trips() {
         let inventory = minimal();
         let text = inventory.to_yaml().expect("yaml");
-        let parsed: Inventory = serde_saphyr::from_str(&text).expect("parse yaml");
+        let parsed: Inventory = yaml::from_str(&text).expect("parse yaml");
         assert_eq!(parsed, inventory);
         assert!(text.contains("schemaVersion"));
     }

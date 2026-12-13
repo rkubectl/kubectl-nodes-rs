@@ -15,6 +15,7 @@ use kube::ResourceExt;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json as json;
+use serde_saphyr as yaml;
 
 pub use error::Error;
 
