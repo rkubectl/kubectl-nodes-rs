@@ -4,16 +4,15 @@ use super::*;
 
 impl Inventory {
     /// Serialize the inventory as pretty JSON with a trailing newline.
-    pub fn to_json(&self) -> Result<String> {
-        let mut text =
-            json::to_string_pretty(self).map_err(|error| Error::Render(error.to_string()))?;
+    pub fn to_json(&self) -> anyhow::Result<String> {
+        let mut text = json::to_string_pretty(self).context("serialize inventory as JSON")?;
         text.push('\n');
         Ok(text)
     }
 
     /// Serialize the inventory as YAML with a trailing newline.
-    pub fn to_yaml(&self) -> Result<String> {
-        let mut text = yaml::to_string(self).map_err(|error| Error::Render(error.to_string()))?;
+    pub fn to_yaml(&self) -> anyhow::Result<String> {
+        let mut text = yaml::to_string(self).context("serialize inventory as YAML")?;
         if !text.ends_with('\n') {
             text.push('\n');
         }

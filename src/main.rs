@@ -8,7 +8,7 @@ async fn main() -> ExitCode {
     match kubectl_nodes::run(args).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error}");
+            eprintln!("error: {error:#}");
             ExitCode::from(1)
         }
     }

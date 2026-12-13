@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
+use anyhow::Context;
 use k8s_openapi::api::core::v1 as corev1;
 use k8s_openapi::api::resource::v1 as resourcev1;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity as K8sQuantity;
@@ -17,8 +18,6 @@ use serde::Serialize;
 use serde_json as json;
 use serde_saphyr as yaml;
 
-pub use error::Error;
-
 use model::ClusterWide;
 use model::DraDevice;
 use model::Fault;
@@ -29,14 +28,11 @@ use model::ResourceClass;
 use collect::Collector;
 use ext::ClusterReader;
 
-pub type Result<T, E = Error> = std::result::Result<T, E>;
-
 pub mod classic;
 pub mod cli;
 pub mod client;
 pub mod collect;
 pub mod dra;
-pub mod error;
 pub mod faults;
 pub mod model;
 pub mod quantity;
@@ -45,8 +41,8 @@ pub mod render;
 mod ext;
 
 /// Run the plugin using a real Kubernetes client and process stdout/stderr.
-pub async fn run(args: cli::Args) -> Result<()> {
-    let client = args.build_client().await.map_err(Error::Config)?;
+pub async fn run(args: cli::Args) -> anyhow::Result<()> {
+    let client = args.build_client().await?;
     let mut stdout = std::io::stdout();
     let mut stderr = std::io::stderr();
     args.run_with_client(client, &mut stdout, &mut stderr).await

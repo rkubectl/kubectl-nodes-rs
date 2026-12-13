@@ -22,7 +22,7 @@ fn is_pod_level_supported(name: &str) -> bool {
 fn container_requests(
     container: &corev1::Container,
     context: &str,
-) -> Result<BTreeMap<String, Quantity>> {
+) -> anyhow::Result<BTreeMap<String, Quantity>> {
     let Some(requests) = container
         .resources
         .as_ref()
@@ -46,7 +46,7 @@ fn add_requests(
     total: &mut BTreeMap<String, Quantity>,
     requests: &BTreeMap<String, Quantity>,
     context: &str,
-) -> Result<()> {
+) -> anyhow::Result<()> {
     for (name, value) in requests {
         quantity::add_to(total, name, value.clone(), context)?;
     }
@@ -62,7 +62,7 @@ fn max_requests(total: &mut BTreeMap<String, Quantity>, requests: &BTreeMap<Stri
 /// Effective scheduling requests for one pod, matching Kubernetes' aggregation
 /// across regular containers, sidecars, init containers, pod-level requests,
 /// and pod overhead.
-pub fn effective_requests(pod: &corev1::Pod) -> Result<BTreeMap<String, Quantity>> {
+pub fn effective_requests(pod: &corev1::Pod) -> anyhow::Result<BTreeMap<String, Quantity>> {
     let Some(spec) = pod.spec.as_ref() else {
         return Ok(BTreeMap::new());
     };
@@ -118,7 +118,7 @@ pub fn effective_requests(pod: &corev1::Pod) -> Result<BTreeMap<String, Quantity
                     quantity::from_api(value, format!("{context}/overhead/{name}"))?,
                 ))
             })
-            .collect::<Result<_>>()?;
+            .collect::<anyhow::Result<_>>()?;
         add_requests(&mut total, &converted, &context)?;
     }
 
@@ -150,7 +150,7 @@ fn quantity_map(
     node: &corev1::Node,
     name: &str,
     context: &str,
-) -> Result<BTreeMap<String, Quantity>> {
+) -> anyhow::Result<BTreeMap<String, Quantity>> {
     let values = match name {
         "capacity" => node
             .status
@@ -182,7 +182,7 @@ pub fn build_resources(
     node: &corev1::Node,
     pods: &[corev1::Pod],
     warnings: &mut Vec<model::Warning>,
-) -> Result<Vec<model::ResourceRow>> {
+) -> anyhow::Result<Vec<model::ResourceRow>> {
     let node_name = node.name_any();
     let context = format!("node {node_name}");
     let capacity = quantity_map(node, "capacity", &format!("{context} capacity"))?;

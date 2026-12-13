@@ -1,37 +1,47 @@
 //! Cluster reads and node selection.
 
 use super::*;
+use k8s_openapi::Resource as _;
 
 #[expect(async_fn_in_trait)]
 pub trait Collector {
-    async fn collect_nodes(&self, selector: Option<&str>) -> Result<Vec<corev1::Node>>;
-    async fn collect_pods(&self) -> Result<Vec<corev1::Pod>>;
-    async fn collect_slices(&self) -> Result<Vec<resourcev1::ResourceSlice>>;
-    async fn collect_claims(&self) -> Result<Vec<resourcev1::ResourceClaim>>;
-    async fn collect_with(&self, selector: Option<&str>, no_dra: bool) -> Result<Collected>;
+    async fn collect_nodes(&self, selector: Option<&str>) -> anyhow::Result<Vec<corev1::Node>>;
+    async fn collect_pods(&self) -> anyhow::Result<Vec<corev1::Pod>>;
+    async fn collect_slices(&self) -> anyhow::Result<Vec<resourcev1::ResourceSlice>>;
+    async fn collect_claims(&self) -> anyhow::Result<Vec<resourcev1::ResourceClaim>>;
+    async fn collect_with(&self, selector: Option<&str>, no_dra: bool)
+    -> anyhow::Result<Collected>;
 }
 
 impl<T: ClusterReader> Collector for T {
-    async fn collect_nodes(&self, selector: Option<&str>) -> Result<Vec<corev1::Node>> {
+    async fn collect_nodes(&self, selector: Option<&str>) -> anyhow::Result<Vec<corev1::Node>> {
         self.list_nodes(selector)
             .await
-            .map_err(Error::list::<corev1::Node>)
+            .with_context(|| format!("failed to list {}", corev1::Node::URL_PATH_SEGMENT))
     }
 
-    async fn collect_pods(&self) -> Result<Vec<corev1::Pod>> {
-        self.list_pods().await.map_err(Error::list::<corev1::Pod>)
-    }
-
-    async fn collect_slices(&self) -> Result<Vec<resourcev1::ResourceSlice>> {
-        self.list_slices()
+    async fn collect_pods(&self) -> anyhow::Result<Vec<corev1::Pod>> {
+        self.list_pods()
             .await
-            .map_err(Error::list::<resourcev1::ResourceSlice>)
+            .with_context(|| format!("failed to list {}", corev1::Pod::URL_PATH_SEGMENT))
     }
 
-    async fn collect_claims(&self) -> Result<Vec<resourcev1::ResourceClaim>> {
-        self.list_claims()
-            .await
-            .map_err(Error::list::<resourcev1::ResourceClaim>)
+    async fn collect_slices(&self) -> anyhow::Result<Vec<resourcev1::ResourceSlice>> {
+        self.list_slices().await.with_context(|| {
+            format!(
+                "failed to list {}",
+                resourcev1::ResourceSlice::URL_PATH_SEGMENT
+            )
+        })
+    }
+
+    async fn collect_claims(&self) -> anyhow::Result<Vec<resourcev1::ResourceClaim>> {
+        self.list_claims().await.with_context(|| {
+            format!(
+                "failed to list {}",
+                resourcev1::ResourceClaim::URL_PATH_SEGMENT
+            )
+        })
     }
 
     /// Collect all required and optional objects for the inventory.
@@ -39,7 +49,11 @@ impl<T: ClusterReader> Collector for T {
     /// The calls are intentionally sequential: a single CLI invocation issues
     /// only four list requests, and serializing them keeps pressure predictable
     /// on a busy API server. DRA remains both-or-none.
-    async fn collect_with(&self, selector: Option<&str>, no_dra: bool) -> Result<Collected> {
+    async fn collect_with(
+        &self,
+        selector: Option<&str>,
+        no_dra: bool,
+    ) -> anyhow::Result<Collected> {
         let nodes = self.collect_nodes(selector).await?;
         let pods = self.collect_pods().await?;
 
@@ -88,7 +102,11 @@ pub struct Collected {
 
 impl Collected {
     /// Analyze already-collected objects into the normalized inventory.
-    pub fn analyze(self, requested: &[String], group_by: &cli::GroupBy) -> Result<Inventory> {
+    pub fn analyze(
+        self,
+        requested: &[String],
+        group_by: &cli::GroupBy,
+    ) -> anyhow::Result<Inventory> {
         let Self {
             nodes,
             pods,
@@ -143,7 +161,10 @@ impl Collected {
 }
 
 /// Keep only the requested nodes while preserving deterministic ordering.
-fn select_nodes(mut nodes: Vec<corev1::Node>, requested: &[String]) -> Result<Vec<corev1::Node>> {
+fn select_nodes(
+    mut nodes: Vec<corev1::Node>,
+    requested: &[String],
+) -> anyhow::Result<Vec<corev1::Node>> {
     if requested.is_empty() {
         nodes.sort_by_key(|node| node.name_any());
         return Ok(nodes);
@@ -160,7 +181,7 @@ fn select_nodes(mut nodes: Vec<corev1::Node>, requested: &[String]) -> Result<Ve
         .map(|name| (*name).to_string())
         .collect::<Vec<_>>();
     if !missing.is_empty() {
-        return Err(Error::MissingNodes(missing.join(", ")));
+        anyhow::bail!("node(s) not found: {}", missing.join(", "));
     }
 
     nodes.retain(|node| requested.contains(node.name_any().as_str()));
@@ -168,14 +189,15 @@ fn select_nodes(mut nodes: Vec<corev1::Node>, requested: &[String]) -> Result<Ve
     Ok(nodes)
 }
 
-fn dra_error_warning(error: &Error) -> model::Warning {
-    let (code, detail) = match error {
-        Error::List { source, .. } => match source {
-            kube::Error::Api(status) => (status.code, status.message.clone()),
-            other => (0, other.to_string()),
-        },
-        other => (0, other.to_string()),
-    };
+fn dra_error_warning(error: &anyhow::Error) -> model::Warning {
+    let (code, detail) = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<kube::Error>())
+        .and_then(|error| match error {
+            kube::Error::Api(status) => Some((status.code, status.message.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| (0, error.to_string()));
     dra_warning_for_code(code, &detail)
 }
 
@@ -333,13 +355,11 @@ mod tests {
             .collect_with(None, true)
             .await
             .expect_err("pods should fail");
-        assert!(matches!(
-            error,
-            Error::List {
-                resource: "pods",
-                ..
-            }
-        ));
+        assert!(
+            format!("{error:#}").contains("failed to list pods"),
+            "{error:#}"
+        );
+        assert!(error.chain().any(|cause| cause.is::<kube::Error>()));
     }
 
     #[tokio::test]
@@ -381,5 +401,21 @@ mod tests {
             dra_warning_for_code(500, "boom").code,
             "dra-collection-failed"
         );
+    }
+
+    #[test]
+    fn dra_warning_classifies_api_status_through_context() {
+        for (code, expected) in [(403, "dra-forbidden"), (404, "dra-unavailable")] {
+            let status: kube::core::Status = json::from_value(json::json!({
+                "status": "Failure",
+                "code": code,
+                "message": "request failed"
+            }))
+            .expect("status");
+            let error = anyhow::Error::new(kube::Error::Api(Box::new(status)))
+                .context("failed to list resourceslices");
+
+            assert_eq!(dra_error_warning(&error).code, expected);
+        }
     }
 }

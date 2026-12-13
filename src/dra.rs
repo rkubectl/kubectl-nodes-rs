@@ -57,7 +57,7 @@ pub fn analyze(
     slices: &[resourcev1::ResourceSlice],
     claims: &[resourcev1::ResourceClaim],
     warnings: &mut Vec<model::Warning>,
-) -> Result<DraInventory> {
+) -> anyhow::Result<DraInventory> {
     let selected = nodes
         .iter()
         .map(|node| node.name_any())
@@ -379,7 +379,7 @@ pub fn group_devices(
     by_node: &BTreeMap<String, Vec<DraDevice>>,
     cluster: &[DraDevice],
     keys: &[cli::GroupKey],
-) -> Result<Vec<model::DraGroup>> {
+) -> anyhow::Result<Vec<model::DraGroup>> {
     let mut groups: GroupMap = BTreeMap::new();
 
     for device in by_node.values().flatten() {
@@ -409,7 +409,7 @@ fn add_to_group(
     scope_rank: u8,
     device: &DraDevice,
     keys: &[cli::GroupKey],
-) -> Result<()> {
+) -> anyhow::Result<()> {
     let group_key = keys
         .iter()
         .map(|key| (*key, group_value(device, *key)))
@@ -516,7 +516,7 @@ fn consumed_capacity(
     device: &IndexedDevice,
     result: &k8s_openapi::api::resource::v1::DeviceRequestAllocationResult,
     warnings: &mut Vec<model::Warning>,
-) -> Result<BTreeMap<String, Quantity>> {
+) -> anyhow::Result<BTreeMap<String, Quantity>> {
     if device.unit {
         return Ok(BTreeMap::from([("count".to_string(), Quantity::from(1))]));
     }
@@ -551,7 +551,7 @@ fn allocated_capacity(
     device: &IndexedDevice,
     allocations: &[model::DraAllocation],
     warnings: &mut Vec<model::Warning>,
-) -> Result<BTreeMap<String, Quantity>> {
+) -> anyhow::Result<BTreeMap<String, Quantity>> {
     let mut allocated: BTreeMap<String, Quantity> = device
         .capacity
         .keys()
@@ -594,7 +594,7 @@ fn free_capacity(
     allocated: &BTreeMap<String, Quantity>,
     faulty: bool,
     warnings: &mut Vec<model::Warning>,
-) -> Result<(BTreeMap<String, Quantity>, BTreeMap<String, Quantity>)> {
+) -> anyhow::Result<(BTreeMap<String, Quantity>, BTreeMap<String, Quantity>)> {
     let mut free = BTreeMap::new();
     let mut faulty_capacity = BTreeMap::new();
     let mut overcommitted = false;
@@ -653,7 +653,7 @@ fn taint_faults(device: &IndexedDevice) -> Vec<Fault> {
 fn index_slices(
     slices: &[resourcev1::ResourceSlice],
     warnings: &mut Vec<model::Warning>,
-) -> Result<BTreeMap<DeviceKey, IndexedDevice>> {
+) -> anyhow::Result<BTreeMap<DeviceKey, IndexedDevice>> {
     let mut groups: BTreeMap<(String, String), Vec<&resourcev1::ResourceSlice>> = BTreeMap::new();
     for slice in slices {
         groups
@@ -810,7 +810,7 @@ fn resolve_scope(
 fn capacity_map(
     device: &resourcev1::Device,
     key: &DeviceKey,
-) -> Result<(BTreeMap<String, Quantity>, bool)> {
+) -> anyhow::Result<(BTreeMap<String, Quantity>, bool)> {
     let mut map = BTreeMap::new();
     for (name, capacity) in device.capacity.as_ref().into_iter().flatten() {
         map.insert(

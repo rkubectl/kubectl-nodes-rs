@@ -12,7 +12,7 @@ impl cli::Args {
         inventory: &Inventory,
         stdout: &mut dyn io::Write,
         stderr: &mut dyn io::Write,
-    ) -> Result<()> {
+    ) -> anyhow::Result<()> {
         match self.output {
             cli::OutputFormat::Table => {
                 for warning in &inventory.warnings {
@@ -35,7 +35,7 @@ impl cli::Args {
         }
     }
 
-    fn write_stdout(stdout: &mut dyn io::Write, text: &str) -> Result<()> {
+    fn write_stdout(stdout: &mut dyn io::Write, text: &str) -> anyhow::Result<()> {
         match stdout.write_all(text.as_bytes()) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),

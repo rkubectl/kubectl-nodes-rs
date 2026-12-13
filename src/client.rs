@@ -27,8 +27,12 @@ impl cli::Args {
     }
 
     /// Build an API client for the selected context.
-    pub async fn build_client(&self) -> kube::Result<kube::Client> {
-        self.load_config().await.and_then(kube::Client::try_from)
+    pub async fn build_client(&self) -> anyhow::Result<kube::Client> {
+        let config = self
+            .load_config()
+            .await
+            .context("failed to load Kubernetes configuration")?;
+        kube::Client::try_from(config).context("failed to build Kubernetes client")
     }
 
     /// Fixture-injectable path used by integration tests and future callers.
@@ -37,7 +41,7 @@ impl cli::Args {
         collected: collect::Collected,
         stdout: &mut dyn io::Write,
         stderr: &mut dyn io::Write,
-    ) -> Result<()> {
+    ) -> anyhow::Result<()> {
         let inventory = collected.analyze(&self.nodes, &self.group_by)?;
         self.write(&inventory, stdout, stderr)
     }
@@ -48,7 +52,7 @@ impl cli::Args {
         client: kube::Client,
         stdout: &mut dyn io::Write,
         stderr: &mut dyn io::Write,
-    ) -> Result<()> {
+    ) -> anyhow::Result<()> {
         let collected = client
             .collect_with(self.selector.as_deref(), self.no_dra)
             .await?;

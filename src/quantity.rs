@@ -9,48 +9,41 @@ use serde::Serializer;
 use super::*;
 
 /// Parse a Kubernetes quantity string with a contextual error.
-pub fn parse(value: &str, context: impl Into<String>) -> Result<Quantity> {
-    value.parse::<Quantity>().map_err(|source| Error::Quantity {
-        context: context.into(),
-        value: value.to_string(),
-        source,
-    })
+pub fn parse(value: &str, context: impl Into<String>) -> anyhow::Result<Quantity> {
+    let context = context.into();
+    value
+        .parse::<Quantity>()
+        .with_context(|| format!("invalid quantity {value:?} for {context}"))
 }
 
 /// Convert a quantity from the Kubernetes API type.
-pub fn from_api(value: &K8sQuantity, context: impl Into<String>) -> Result<Quantity> {
-    Quantity::try_from(value).map_err(|source| Error::Quantity {
-        context: context.into(),
-        value: value.0.clone(),
-        source,
-    })
+pub fn from_api(value: &K8sQuantity, context: impl Into<String>) -> anyhow::Result<Quantity> {
+    let context = context.into();
+    Quantity::try_from(value)
+        .with_context(|| format!("invalid quantity {:?} for {context}", value.0))
 }
 
 /// Add two quantities with a contextual alignment-limit error.
-pub fn add(left: &Quantity, right: &Quantity, context: &str) -> Result<Quantity> {
-    left.clone()
-        .checked_add(right.clone())
-        .ok_or_else(|| Error::QuantityArithmetic {
-            context: context.to_string(),
-        })
+pub fn add(left: &Quantity, right: &Quantity, context: &str) -> anyhow::Result<Quantity> {
+    left.clone().checked_add(right.clone()).with_context(|| {
+        format!("quantity arithmetic failed for {context} (alignment limit exceeded)")
+    })
 }
 
 /// Subtract two quantities with a contextual alignment-limit error.
-pub fn sub(left: &Quantity, right: &Quantity, context: &str) -> Result<Quantity> {
-    left.clone()
-        .checked_sub(right.clone())
-        .ok_or_else(|| Error::QuantityArithmetic {
-            context: context.to_string(),
-        })
+pub fn sub(left: &Quantity, right: &Quantity, context: &str) -> anyhow::Result<Quantity> {
+    left.clone().checked_sub(right.clone()).with_context(|| {
+        format!("quantity arithmetic failed for {context} (alignment limit exceeded)")
+    })
 }
 
 /// Subtract and clamp the result at zero.
-pub fn sub_clamped(left: &Quantity, right: &Quantity, context: &str) -> Result<Quantity> {
+pub fn sub_clamped(left: &Quantity, right: &Quantity, context: &str) -> anyhow::Result<Quantity> {
     Ok(sub(left, right, context)?.max(Quantity::from(0)))
 }
 
 /// Sum quantities, defaulting to zero for an empty iterator.
-pub fn sum<I>(values: I, context: &str) -> Result<Quantity>
+pub fn sum<I>(values: I, context: &str) -> anyhow::Result<Quantity>
 where
     I: IntoIterator<Item = Quantity>,
 {
@@ -65,7 +58,7 @@ pub fn add_to(
     name: &str,
     value: Quantity,
     context: &str,
-) -> Result<()> {
+) -> anyhow::Result<()> {
     match map.get(name) {
         Some(existing) => {
             let total = add(existing, &value, context)?;
@@ -150,14 +143,6 @@ pub mod wire_map {
     }
 }
 
-/// Test-only helper that exercises the alignment-limit error mapping.
-#[cfg(test)]
-fn require(value: Option<Quantity>, context: &str) -> Result<Quantity> {
-    value.ok_or_else(|| Error::QuantityArithmetic {
-        context: context.to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,17 +190,18 @@ mod tests {
     }
 
     #[test]
-    fn arithmetic_failure_maps_to_contextual_error() {
-        let error = require(None, "node-a/cpu").expect_err("forced failure");
+    fn arithmetic_context_reports_the_operation() {
+        let error = Option::<Quantity>::None
+            .context("quantity arithmetic failed for node-a/cpu")
+            .expect_err("forced failure");
         assert!(error.to_string().contains("node-a/cpu"));
-        assert!(matches!(error, Error::QuantityArithmetic { .. }));
     }
 
     #[test]
     fn invalid_input_is_rejected_with_context() {
         let error = parse("not-a-quantity", "node-a/memory").expect_err("invalid quantity");
         assert!(error.to_string().contains("node-a/memory"));
-        assert!(matches!(error, Error::Quantity { .. }));
+        assert!(format!("{error:#}").contains("invalid quantity"));
     }
 
     #[test]
