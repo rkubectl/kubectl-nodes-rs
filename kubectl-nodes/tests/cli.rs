@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "integration tests assert by panicking")]
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 

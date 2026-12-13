@@ -1,4 +1,8 @@
-#![doc = include_str!("../README.md")]
+//! Resource inventory analysis and rendering for the `kubectl-nodes` plugin.
+//!
+//! See the [project README](https://github.com/rkubectl/kubectl-nodes-rs#readme)
+//! for CLI usage, Kubernetes requirements, and the normalized JSON/YAML schema.
+
 #![warn(clippy::use_self)]
 
 use std::collections::BTreeMap;
@@ -39,14 +43,6 @@ pub mod quantity;
 pub mod render;
 
 mod ext;
-
-/// Run the plugin using a real Kubernetes client and process stdout/stderr.
-pub async fn run(args: cli::Args) -> anyhow::Result<()> {
-    let client = args.build_client().await?;
-    let mut stdout = std::io::stdout();
-    let mut stderr = std::io::stderr();
-    args.run_with_client(client, &mut stdout, &mut stderr).await
-}
 
 fn default<T: Default>() -> T {
     T::default()
@@ -131,7 +127,6 @@ mod tests {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         args.run_with_collected(collected, &mut stdout, &mut stderr)
-            .await
             .expect("run");
         assert!(stderr.is_empty());
         let value: json::Value = json::from_slice(&stdout).expect("json");

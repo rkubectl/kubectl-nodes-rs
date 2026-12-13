@@ -3,7 +3,10 @@
 use super::*;
 use k8s_openapi::Resource as _;
 
-#[expect(async_fn_in_trait)]
+#[expect(
+    async_fn_in_trait,
+    reason = "the trait is internal and only used with concrete readers"
+)]
 pub trait Collector {
     async fn collect_nodes(&self, selector: Option<&str>) -> anyhow::Result<Vec<corev1::Node>>;
     async fn collect_pods(&self) -> anyhow::Result<Vec<corev1::Pod>>;

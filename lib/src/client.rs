@@ -36,7 +36,7 @@ impl cli::Args {
     }
 
     /// Fixture-injectable path used by integration tests and future callers.
-    pub async fn run_with_collected(
+    pub fn run_with_collected(
         self,
         collected: collect::Collected,
         stdout: &mut dyn io::Write,
@@ -47,7 +47,7 @@ impl cli::Args {
     }
 
     /// Run the plugin with an injected client, writing to the supplied streams.
-    pub async fn run_with_client(
+    async fn run_with_client(
         self,
         client: kube::Client,
         stdout: &mut dyn io::Write,
@@ -56,7 +56,15 @@ impl cli::Args {
         let collected = client
             .collect_with(self.selector.as_deref(), self.no_dra)
             .await?;
-        self.run_with_collected(collected, stdout, stderr).await
+        self.run_with_collected(collected, stdout, stderr)
+    }
+
+    /// Run the plugin using a real Kubernetes client and process stdout/stderr.
+    pub async fn run(self) -> anyhow::Result<()> {
+        let client = self.build_client().await?;
+        let mut stdout = io::stdout();
+        let mut stderr = io::stderr();
+        self.run_with_client(client, &mut stdout, &mut stderr).await
     }
 }
 

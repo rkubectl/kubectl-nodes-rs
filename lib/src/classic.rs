@@ -162,8 +162,9 @@ fn quantity_map(
             .and_then(|status| status.allocatable.as_ref()),
         _ => None,
     };
-    values
-        .map(|values| {
+    values.map_or_else(
+        || Ok(BTreeMap::new()),
+        |values| {
             values
                 .iter()
                 .map(|(name, value)| {
@@ -173,8 +174,8 @@ fn quantity_map(
                     ))
                 })
                 .collect()
-        })
-        .unwrap_or_else(|| Ok(BTreeMap::new()))
+        },
+    )
 }
 
 /// Build the classic resource ledger for one node.

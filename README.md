@@ -30,12 +30,13 @@ kubectl plugin list | grep kubectl-nodes
 From a checkout:
 
 ```console
-cargo install --path .
+cargo install --path kubectl-nodes
 kubectl plugin list | grep kubectl-nodes
 ```
 
 The executable is named `kubectl-nodes`, so kubectl discovers it as
-`kubectl nodes`. A release binary can also be copied onto `PATH`.
+`kubectl nodes`. The library crate is `kubectl-nodes-lib`; the binary crate is
+`kubectl-nodes`. A release binary can also be copied onto `PATH`.
 
 Apply the example RBAC in [examples/rbac.yaml](examples/rbac.yaml), then bind it
 to your user or service account:
@@ -274,9 +275,9 @@ are all correlated.
 
 ```console
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo build --release
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace --release
 ```
 
 Tests are fixture-based and do not need a cluster. The optional e2e check runs

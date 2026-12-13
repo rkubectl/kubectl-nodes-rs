@@ -1,9 +1,15 @@
+#![expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "integration tests assert by panicking"
+)]
+
 use std::path::Path;
 
 use k8s_openapi::api::core::v1::{Node, Pod};
 use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
-use kubectl_nodes::collect::Collected;
-use kubectl_nodes::model::{ClusterWide, Inventory};
+use kubectl_nodes_lib::collect::Collected;
+use kubectl_nodes_lib::model::{ClusterWide, Inventory};
 use serde::Deserialize;
 use serde_json as json;
 
@@ -29,7 +35,7 @@ fn load(name: &str) -> Inventory {
         warnings: Vec::new(),
     };
     collected
-        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .analyze(&[], &kubectl_nodes_lib::cli::GroupBy::default())
         .expect("analyze")
 }
 
@@ -51,11 +57,11 @@ fn compare(name: &str, actual: &str) {
 fn table_snapshots() {
     compare(
         "classic.table.txt",
-        &load("classic").render_table(&kubectl_nodes::cli::GroupBy::default()),
+        &load("classic").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
     );
     compare(
         "dra.table.txt",
-        &load("dra").render_table(&kubectl_nodes::cli::GroupBy::default()),
+        &load("dra").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
     );
     compare(
         "dra-name.table.txt",
@@ -63,12 +69,12 @@ fn table_snapshots() {
     );
     compare(
         "faults.table.txt",
-        &load("faults").render_table(&kubectl_nodes::cli::GroupBy::default()),
+        &load("faults").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
     );
     compare(
         "empty.table.txt",
         &Inventory::new(vec![], ClusterWide::default(), vec![])
-            .render_table(&kubectl_nodes::cli::GroupBy::default()),
+            .render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
     );
 }
 

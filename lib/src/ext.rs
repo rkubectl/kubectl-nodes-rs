@@ -31,7 +31,10 @@ impl KubeReader for kube::Client {
 }
 
 /// A testable read surface over the Kubernetes API.
-#[expect(async_fn_in_trait)]
+#[expect(
+    async_fn_in_trait,
+    reason = "the trait is internal and only used with concrete readers"
+)]
 pub trait ClusterReader {
     async fn list_nodes(&self, selector: Option<&str>) -> kube::Result<Vec<corev1::Node>>;
     async fn list_pods(&self) -> kube::Result<Vec<corev1::Pod>>;

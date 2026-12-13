@@ -84,7 +84,7 @@ impl GroupKey {
 impl FromStr for GroupKey {
     type Err = String;
 
-    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "driver" => Ok(Self::Driver),
             "type" => Ok(Self::Type),
@@ -125,7 +125,7 @@ impl Default for GroupBy {
 impl FromStr for GroupBy {
     type Err = String;
 
-    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let mut keys = Vec::new();
         for part in value
             .split(',')
@@ -161,7 +161,7 @@ impl fmt::Display for GroupBy {
     }
 }
 
-fn parse_group_by(value: &str) -> std::result::Result<GroupBy, String> {
+fn parse_group_by(value: &str) -> Result<GroupBy, String> {
     value.parse()
 }
 

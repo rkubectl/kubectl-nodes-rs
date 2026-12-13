@@ -91,14 +91,14 @@ pub fn zero() -> Quantity {
 pub mod wire {
     use super::*;
 
-    pub fn serialize<S>(value: &Quantity, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    pub fn serialize<S>(value: &Quantity, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         serializer.serialize_str(&value.to_string())
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> std::result::Result<Quantity, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Quantity, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -114,7 +114,7 @@ pub mod wire_map {
     pub fn serialize<S>(
         value: &BTreeMap<String, Quantity>,
         serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error>
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -125,9 +125,7 @@ pub mod wire_map {
         raw.serialize(serializer)
     }
 
-    pub fn deserialize<'de, D>(
-        deserializer: D,
-    ) -> std::result::Result<BTreeMap<String, Quantity>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<String, Quantity>, D::Error>
     where
         D: Deserializer<'de>,
     {

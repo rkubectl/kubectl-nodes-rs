@@ -1,0 +1,28 @@
+[package]
+name = "kubectl-nodes"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+kubectl-nodes-lib.workspace = true
+tokio.workspace = true
+
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+
+
+[lints]
+workspace = true

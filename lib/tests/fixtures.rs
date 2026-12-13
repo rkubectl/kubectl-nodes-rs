@@ -1,9 +1,10 @@
+#![expect(clippy::expect_used, reason = "integration tests assert by panicking")]
+
 use k8s_openapi::api::core::v1 as corev1;
 use k8s_openapi::api::resource::v1 as resourcev1;
-use k8s_quantity::Quantity;
-use kubectl_nodes::collect::Collected;
-use kubectl_nodes::model::{FaultKind, FaultScope, Inventory, ResourceClass};
-use kubectl_nodes::quantity;
+use kubectl_nodes_lib::collect::Collected;
+use kubectl_nodes_lib::model::{FaultKind, FaultScope, Inventory, ResourceClass};
+use kubectl_nodes_lib::quantity;
 use serde::Deserialize;
 use serde_json as json;
 
@@ -30,7 +31,7 @@ fn classic_inventory() -> Inventory {
         ..Collected::default()
     };
     collected
-        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .analyze(&[], &kubectl_nodes_lib::cli::GroupBy::default())
         .expect("analyze classic")
 }
 
@@ -45,7 +46,7 @@ fn dra_inventory() -> Inventory {
         warnings: Vec::new(),
     };
     collected
-        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .analyze(&[], &kubectl_nodes_lib::cli::GroupBy::default())
         .expect("analyze dra")
 }
 
@@ -60,7 +61,7 @@ fn faults_inventory() -> Inventory {
         warnings: Vec::new(),
     };
     collected
-        .analyze(&[], &kubectl_nodes::cli::GroupBy::default())
+        .analyze(&[], &kubectl_nodes_lib::cli::GroupBy::default())
         .expect("analyze faults")
 }
 
@@ -68,7 +69,7 @@ fn row<'a>(
     inventory: &'a Inventory,
     node: &str,
     resource: &str,
-) -> &'a kubectl_nodes::model::ResourceRow {
+) -> &'a kubectl_nodes_lib::model::ResourceRow {
     inventory
         .nodes
         .iter()
@@ -84,7 +85,7 @@ fn device<'a>(
     inventory: &'a Inventory,
     node: &str,
     name: &str,
-) -> &'a kubectl_nodes::model::DraDevice {
+) -> &'a kubectl_nodes_lib::model::DraDevice {
     inventory
         .nodes
         .iter()
@@ -96,7 +97,7 @@ fn device<'a>(
         .expect("device")
 }
 
-fn assert_capacity_invariant(device: &kubectl_nodes::model::DraDevice) {
+fn assert_capacity_invariant(device: &kubectl_nodes_lib::model::DraDevice) {
     for (key, capacity) in &device.capacity {
         let allocated = device.allocated.get(key).expect("allocated key");
         let free = device.free.get(key).expect("free key");
@@ -315,13 +316,8 @@ fn selected_nodes_limit_dra_and_classic_output() {
     let inventory = collected
         .analyze(
             &["missing".to_string()],
-            &kubectl_nodes::cli::GroupBy::default(),
+            &kubectl_nodes_lib::cli::GroupBy::default(),
         )
         .expect_err("missing node");
     assert!(inventory.to_string().contains("missing"));
-}
-
-#[expect(dead_code)]
-fn assert_quantity(name: &str, value: &Quantity) {
-    assert!(!value.to_string().is_empty(), "{name}");
 }

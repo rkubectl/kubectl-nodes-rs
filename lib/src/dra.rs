@@ -119,7 +119,7 @@ pub fn analyze(
         let claim_ref = model::ObjectRef {
             namespace: namespace.clone(),
             name: name.clone(),
-            uid: uid.clone(),
+            uid,
         };
 
         let mut consumers = references
