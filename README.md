@@ -89,7 +89,6 @@ node-a  Ready   cpu              core      8      7500m        500m         2500
 node-a  Ready   memory           core      32Gi   30Gi         2Gi          6Gi        24Gi  -       -
 node-a  Ready   nvidia.com/gpu   extended  4      4            -            2          2     -       -
 node-b  NotReady cpu             core      4      4            -            0          4     -       -
-
 DRA SUMMARY (grouped by driver,type)
 SCOPE         DRIVER           TYPE  DEVICES  ALLOCATED  FREE  FAULTY  CAPACITY
 node-local    gpu.example.com  gpu   8        6          2     1       memory=640Gi

@@ -6,11 +6,9 @@
  node-a   Ready    gpu.example.com/pool-share/share-0   dra     memory=80Gi   -             -             memory=30Gi   memory=50Gi   -        -                                                                                                                                                     
  node-b   Ready    pods                                 core    110           110           0             1             109           -        -                                                                                                                                                     
  node-b   Ready    gpu.example.com/pool-b/gpu-b         dra     memory=40Gi   -             -             memory=0      memory=40Gi   -        -
-
 CLUSTER-WIDE DRA
  DRIVER            POOL          DEVICE       TOTAL            ALLOCATED        FREE          FAULTY   REASON 
  net.example.com   pool-shared   shared-nic   bandwidth=100G   bandwidth=100G   bandwidth=0   -        -
-
 PENDING DRA CLAIMS
  SCOPE   NAMESPACE   CLAIM     NODE     RESERVED FOR 
  node    ml          pending   node-a   ml/pending

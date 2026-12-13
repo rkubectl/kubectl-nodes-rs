@@ -228,7 +228,7 @@ impl Inventory {
         if sections.is_empty() {
             return String::new();
         }
-        format!("{}\n", sections.join("\n\n"))
+        format!("{}\n", sections.join("\n"))
     }
 
     fn render_main(&self, group_by: &cli::GroupBy) -> String {

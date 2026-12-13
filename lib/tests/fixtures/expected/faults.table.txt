@@ -7,12 +7,10 @@
  node-b   Ready (cordoned)   pods             core       20      20            0             0           20      -        -                                                                             
  node-c   Ready              cpu              core       8       8             0             0           8       -        -                                                                             
  node-c   Ready              nvidia.com/gpu   extended   4       2             2             0           2       Yes      allocatable below capacity: nvidia.com/gpu: capacity 4 is above allocatable 2
-
 NODE FAULTS
  NODE     REASON                        
  node-a   KubeletHasInsufficientMemory  
  node-a   KubeletNotReady: runtime down
-
 DRA SUMMARY (grouped by driver,type)
 SCOPE       DRIVER           TYPE  DEVICES  ALLOCATED  FREE  FAULTY  CAPACITY
 node-local  gpu.example.com  gpu   2        1          1     1       memory=160Gi
