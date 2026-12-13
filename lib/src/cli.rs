@@ -43,6 +43,10 @@ pub struct Args {
     /// Skip ResourceSlice and ResourceClaim collection.
     #[arg(long)]
     pub no_dra: bool,
+
+    /// Include classic extended resources when DRA data is present.
+    #[arg(long)]
+    pub include_extended: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]

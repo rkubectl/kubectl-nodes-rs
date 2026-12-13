@@ -1,0 +1,21 @@
+NODE node-a  NotReady
+ RESOURCE   CLASS   TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE    FAULTY   REASON 
+ cpu        core    4       4             0             500m        3500m   -        -      
+ memory     core    8Gi     8Gi           0             0           8Gi     -        -      
+ pods       core    20      20            0             1           19      -        -      
+FAULTS  KubeletHasInsufficientMemory; KubeletNotReady
+
+NODE node-b  Ready (cordoned)
+ RESOURCE   CLASS   TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON 
+ cpu        core    4       4             0             0           4      -        -      
+ memory     core    8Gi     8Gi           0             0           8Gi    -        -      
+ pods       core    20      20            0             0           20     -        -      
+
+NODE node-c  Ready
+ RESOURCE         CLASS      TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON                     
+ cpu              core       8       8             0             0           8      -        -                          
+ nvidia.com/gpu   extended   4       2             2             0           2      Yes      allocatable below capacity
+
+DRA SUMMARY (grouped by driver,type)
+SCOPE       DRIVER           TYPE  DEVICES  ALLOCATED  FREE  FAULTY  CAPACITY
+node-local  gpu.example.com  gpu   2        1          1     1       memory=160Gi

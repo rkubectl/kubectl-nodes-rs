@@ -1,10 +1,16 @@
- NODE     STATUS   RESOURCE   CLASS   TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON 
- node-a   Ready    pods       core    110     110           0             4           106    -        -      
- node-b   Ready    pods       core    110     110           0             1           109    -        -
+NODE node-a  Ready
+ RESOURCE   CLASS   TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON 
+ pods       core    110     110           0             4           106    -        -      
+
+NODE node-b  Ready
+ RESOURCE   CLASS   TOTAL   ALLOCATABLE   UNAVAILABLE   ALLOCATED   FREE   FAULTY   REASON 
+ pods       core    110     110           0             1           109    -        -
+
 DRA SUMMARY (grouped by driver,type)
 SCOPE         DRIVER           TYPE  DEVICES  ALLOCATED  FREE  FAULTY  CAPACITY
 node-local    gpu.example.com  gpu   5        3          2     2       memory=360Gi
 cluster-wide  net.example.com  nic   1        1          0     0       bandwidth=100G
+
 PENDING DRA CLAIMS
  SCOPE   NAMESPACE   CLAIM     NODE     RESERVED FOR 
  node    ml          pending   node-a   ml/pending

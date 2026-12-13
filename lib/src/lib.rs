@@ -118,6 +118,7 @@ mod tests {
             kubeconfig: None,
             group_by: cli::GroupBy::default(),
             no_dra: false,
+            include_extended: false,
         };
         let collected = collect::Collected {
             nodes: vec![node("node-a")],

@@ -112,6 +112,7 @@ users:
             kubeconfig: Some(file.path().to_path_buf()),
             group_by: cli::GroupBy::default(),
             no_dra: false,
+            include_extended: false,
         };
 
         let config = args.load_config().await.expect("load config");
@@ -129,6 +130,7 @@ users:
             kubeconfig: Some(file.path().to_path_buf()),
             group_by: cli::GroupBy::default(),
             no_dra: false,
+            include_extended: false,
         };
 
         let error = args.load_config().await.expect_err("missing context");

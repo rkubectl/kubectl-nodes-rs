@@ -16,6 +16,7 @@ fn help_lists_flags() {
         .stdout(predicate::str::contains("--output"))
         .stdout(predicate::str::contains("--selector"))
         .stdout(predicate::str::contains("--group-by"))
+        .stdout(predicate::str::contains("--include-extended"))
         .stdout(predicate::str::contains("--no-dra"));
 }
 

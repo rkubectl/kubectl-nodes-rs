@@ -21,7 +21,7 @@ impl cli::Args {
                 if inventory.nodes.is_empty() {
                     writeln!(stderr, "No nodes found.")?;
                 }
-                let text = inventory.render_table(&self.group_by);
+                let text = inventory.render_table(&self.group_by, self.include_extended);
                 Self::write_stdout(stdout, &text)
             }
             cli::OutputFormat::Json => {
@@ -58,6 +58,7 @@ mod tests {
             kubeconfig: None,
             group_by: cli::GroupBy::default(),
             no_dra: false,
+            include_extended: false,
         };
         let inventory = Inventory::new(
             vec![],
@@ -89,6 +90,7 @@ mod tests {
             kubeconfig: None,
             group_by: cli::GroupBy::default(),
             no_dra: false,
+            include_extended: false,
         };
         let inventory = Inventory::new(
             vec![],

@@ -57,24 +57,28 @@ fn compare(name: &str, actual: &str) {
 fn table_snapshots() {
     compare(
         "classic.table.txt",
-        &load("classic").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
+        &load("classic").render_table(&kubectl_nodes_lib::cli::GroupBy::default(), false),
     );
     compare(
         "dra.table.txt",
-        &load("dra").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
+        &load("dra").render_table(&kubectl_nodes_lib::cli::GroupBy::default(), false),
     );
     compare(
         "dra-name.table.txt",
-        &load("dra").render_table(&"name".parse().unwrap()),
+        &load("dra").render_table(&"name".parse().unwrap(), false),
     );
     compare(
         "faults.table.txt",
-        &load("faults").render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
+        &load("faults").render_table(&kubectl_nodes_lib::cli::GroupBy::default(), false),
+    );
+    compare(
+        "faults-extended.table.txt",
+        &load("faults").render_table(&kubectl_nodes_lib::cli::GroupBy::default(), true),
     );
     compare(
         "empty.table.txt",
         &Inventory::new(vec![], ClusterWide::default(), vec![])
-            .render_table(&kubectl_nodes_lib::cli::GroupBy::default()),
+            .render_table(&kubectl_nodes_lib::cli::GroupBy::default(), false),
     );
 }
 

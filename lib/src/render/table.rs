@@ -7,11 +7,7 @@ use tabled::settings::Style;
 use super::*;
 
 #[derive(Tabled)]
-struct MainRow {
-    #[tabled(rename = "NODE")]
-    node: String,
-    #[tabled(rename = "STATUS")]
-    status: String,
+struct NodeRow {
     #[tabled(rename = "RESOURCE")]
     resource: String,
     #[tabled(rename = "CLASS")]
@@ -28,14 +24,6 @@ struct MainRow {
     free: String,
     #[tabled(rename = "FAULTY")]
     faulty: String,
-    #[tabled(rename = "REASON")]
-    reason: String,
-}
-
-#[derive(Tabled)]
-struct NodeFaultRow {
-    #[tabled(rename = "NODE")]
-    node: String,
     #[tabled(rename = "REASON")]
     reason: String,
 }
@@ -91,19 +79,17 @@ impl QuantityMapExt for BTreeMap<String, Quantity> {
 }
 
 impl Fault {
-    fn summary(&self) -> String {
-        match (&self.reason, &self.message) {
-            (Some(reason), Some(message)) => format!("{reason}: {message}"),
-            (Some(reason), None) => reason.clone(),
-            (None, Some(message)) => message.clone(),
-            (None, None) => "fault".to_string(),
-        }
+    fn label(&self) -> String {
+        self.reason
+            .clone()
+            .or_else(|| self.message.clone())
+            .unwrap_or_else(|| "fault".to_string())
     }
 
-    fn summarize(faults: &[Self]) -> String {
+    fn labels(faults: &[Self]) -> String {
         faults
             .iter()
-            .map(Self::summary)
+            .map(Self::label)
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -121,13 +107,7 @@ impl NodeInventory {
 
 impl model::ResourceRow {
     fn reason(&self) -> String {
-        let mut reason = Fault::summarize(&self.faults);
-        if self.overcommitted {
-            if !reason.is_empty() {
-                reason.push_str("; ");
-            }
-            reason.push_str("allocated exceeds allocatable");
-        }
+        let reason = Fault::labels(&self.faults);
         if reason.is_empty() {
             "-".to_string()
         } else {
@@ -138,7 +118,7 @@ impl model::ResourceRow {
 
 impl DraDevice {
     fn reason(&self) -> String {
-        let reason = Fault::summarize(&self.faults);
+        let reason = Fault::labels(&self.faults);
         if reason.is_empty() {
             "-".to_string()
         } else {
@@ -207,15 +187,14 @@ impl TextTable {
 
 impl Inventory {
     /// Render the complete human-readable report.
-    pub fn render_table(&self, group_by: &cli::GroupBy) -> String {
+    pub fn render_table(&self, group_by: &cli::GroupBy, include_extended: bool) -> String {
         let cluster = if group_by.is_detailed() {
             self.render_cluster()
         } else {
             String::new()
         };
         let sections: Vec<String> = [
-            self.render_main(group_by),
-            self.render_node_faults(),
+            self.render_nodes(group_by, include_extended),
             self.render_dra_summary(group_by),
             cluster,
             self.render_pending(),
@@ -228,66 +207,82 @@ impl Inventory {
         if sections.is_empty() {
             return String::new();
         }
-        format!("{}\n", sections.join("\n"))
+        format!("{}\n", sections.join("\n\n"))
     }
 
-    fn render_main(&self, group_by: &cli::GroupBy) -> String {
-        let mut rows = Vec::new();
-        for node in &self.nodes {
-            for resource in &node.resources {
-                rows.push(MainRow {
-                    node: node.name.clone(),
-                    status: node.status_label(),
-                    resource: resource.name.clone(),
-                    class: resource.class.as_str().to_string(),
-                    total: resource.capacity.to_string(),
-                    allocatable: resource.allocatable.to_string(),
-                    unavailable: resource.unavailable.to_string(),
-                    allocated: resource.allocated.to_string(),
-                    free: resource.free.to_string(),
-                    faulty: if resource.faulty { "Yes" } else { "-" }.to_string(),
-                    reason: resource.reason(),
-                });
-            }
-            if group_by.is_detailed() {
-                for device in &node.dra_devices {
-                    rows.push(MainRow {
-                        node: node.name.clone(),
-                        status: node.status_label(),
-                        resource: format!("{}/{}/{}", device.driver, device.pool, device.name),
-                        class: "dra".to_string(),
-                        total: device.capacity.display(),
-                        allocatable: "-".to_string(),
-                        unavailable: "-".to_string(),
-                        allocated: device.allocated.display(),
-                        free: device.free.display(),
-                        faulty: if device.faults.is_empty() { "-" } else { "Yes" }.to_string(),
-                        reason: device.reason(),
-                    });
+    fn has_dra(&self) -> bool {
+        !self.dra_groups.is_empty()
+            || self.nodes.iter().any(|node| !node.dra_devices.is_empty())
+            || !self.cluster_wide.dra_devices.is_empty()
+    }
+
+    fn render_nodes(&self, group_by: &cli::GroupBy, include_extended: bool) -> String {
+        let show_extended = include_extended || !self.has_dra();
+        let sections: Vec<String> = self
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                let rows = self.node_rows(node, group_by, show_extended);
+                let faults = Fault::labels(&node.faults);
+                if rows.is_empty() && faults.is_empty() {
+                    return None;
                 }
-            }
-        }
 
-        if rows.is_empty() {
-            return String::new();
-        }
-        Table::new(rows).with(Style::blank()).to_string()
+                let mut section = format!("NODE {}  {}", node.name, node.status_label());
+                if !rows.is_empty() {
+                    section.push('\n');
+                    section.push_str(&Table::new(rows).with(Style::blank()).to_string());
+                }
+                if !faults.is_empty() {
+                    section.push_str("\nFAULTS  ");
+                    section.push_str(&faults);
+                }
+                Some(section)
+            })
+            .collect();
+
+        sections.join("\n\n")
     }
 
-    fn render_node_faults(&self) -> String {
+    fn node_rows(
+        &self,
+        node: &NodeInventory,
+        group_by: &cli::GroupBy,
+        show_extended: bool,
+    ) -> Vec<NodeRow> {
         let mut rows = Vec::new();
-        for node in &self.nodes {
-            for fault in &node.faults {
-                rows.push(NodeFaultRow {
-                    node: node.name.clone(),
-                    reason: fault.summary(),
+        for resource in &node.resources {
+            if !show_extended && resource.class == ResourceClass::Extended {
+                continue;
+            }
+            rows.push(NodeRow {
+                resource: resource.name.clone(),
+                class: resource.class.as_str().to_string(),
+                total: resource.capacity.to_string(),
+                allocatable: resource.allocatable.to_string(),
+                unavailable: resource.unavailable.to_string(),
+                allocated: resource.allocated.to_string(),
+                free: resource.free.to_string(),
+                faulty: if resource.faulty { "Yes" } else { "-" }.to_string(),
+                reason: resource.reason(),
+            });
+        }
+        if group_by.is_detailed() {
+            for device in &node.dra_devices {
+                rows.push(NodeRow {
+                    resource: format!("{}/{}/{}", device.driver, device.pool, device.name),
+                    class: "dra".to_string(),
+                    total: device.capacity.display(),
+                    allocatable: "-".to_string(),
+                    unavailable: "-".to_string(),
+                    allocated: device.allocated.display(),
+                    free: device.free.display(),
+                    faulty: if device.faults.is_empty() { "-" } else { "Yes" }.to_string(),
+                    reason: device.reason(),
                 });
             }
         }
-        if rows.is_empty() {
-            return String::new();
-        }
-        format!("NODE FAULTS\n{}", Table::new(rows).with(Style::blank()))
+        rows
     }
 
     fn render_dra_summary(&self, group_by: &cli::GroupBy) -> String {
@@ -437,7 +432,7 @@ mod tests {
 
     #[test]
     fn table_has_columns_and_node_fault_once() {
-        let text = inventory().render_table(&cli::GroupBy::default());
+        let text = inventory().render_table(&cli::GroupBy::default(), false);
         assert!(text.contains("NODE"));
         assert!(text.contains("ALLOCATABLE"));
         assert!(text.contains("node-a"));
@@ -449,6 +444,10 @@ mod tests {
     #[test]
     fn empty_inventory_renders_nothing() {
         let empty = Inventory::new(vec![], default(), vec![]);
-        assert!(empty.render_table(&cli::GroupBy::default()).is_empty());
+        assert!(
+            empty
+                .render_table(&cli::GroupBy::default(), false)
+                .is_empty()
+        );
     }
 }
