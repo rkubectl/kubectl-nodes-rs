@@ -137,6 +137,9 @@ resources in `cpu`, `memory`, `ephemeral-storage`, `pods`, hugepage, then
 lexicographic order; groups by scope and grouping keys; devices by driver,
 pool, and name in `--group-by name` mode.
 
+Memory, hugepages, and ephemeral storage are shown in the largest readable
+binary unit. Exact wire values remain available in JSON/YAML output.
+
 ## Machine output
 
 `-o json` and `-o yaml` emit one `schemaVersion: v1alpha1` document on

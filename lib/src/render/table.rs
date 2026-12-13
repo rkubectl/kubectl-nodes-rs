@@ -66,13 +66,49 @@ trait QuantityMapExt {
     fn display(&self) -> String;
 }
 
+trait HumanQuantity {
+    fn human(&self, name: &str) -> String;
+}
+
+impl HumanQuantity for Quantity {
+    fn human(&self, name: &str) -> String {
+        if !matches!(name, "memory" | "ephemeral-storage") && !name.starts_with("hugepages-") {
+            return self.to_string();
+        }
+
+        let raw = self.canonical_decimal();
+        let Ok(mut value) = raw.parse::<f64>() else {
+            return self.to_string();
+        };
+        if value == 0.0 {
+            return "0".to_string();
+        }
+
+        const UNITS: [&str; 7] = ["B", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"];
+        let mut unit = 0;
+        while value.abs() >= 1024.0 && unit + 1 < UNITS.len() {
+            value /= 1024.0;
+            unit += 1;
+        }
+
+        let mut text = format!("{value:.2}");
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+        format!("{text}{}", UNITS[unit])
+    }
+}
+
 impl QuantityMapExt for BTreeMap<String, Quantity> {
     fn display(&self) -> String {
         if self.is_empty() {
             return "-".to_string();
         }
         self.iter()
-            .map(|(key, value)| format!("{key}={value}"))
+            .map(|(key, value)| format!("{key}={}", value.human(key)))
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -258,11 +294,11 @@ impl Inventory {
             rows.push(NodeRow {
                 resource: resource.name.clone(),
                 class: resource.class.as_str().to_string(),
-                total: resource.capacity.to_string(),
-                allocatable: resource.allocatable.to_string(),
-                unavailable: resource.unavailable.to_string(),
-                allocated: resource.allocated.to_string(),
-                free: resource.free.to_string(),
+                total: resource.capacity.human(&resource.name),
+                allocatable: resource.allocatable.human(&resource.name),
+                unavailable: resource.unavailable.human(&resource.name),
+                allocated: resource.allocated.human(&resource.name),
+                free: resource.free.human(&resource.name),
                 faulty: if resource.faulty { "Yes" } else { "-" }.to_string(),
                 reason: resource.reason(),
             });
@@ -449,5 +485,20 @@ mod tests {
                 .render_table(&cli::GroupBy::default(), false)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn binary_quantities_are_humanized() {
+        let memory: Quantity = "792237580Ki".parse().expect("memory");
+        assert_eq!(memory.human("memory"), "755.54Gi");
+
+        let storage: Quantity = "2163361103872".parse().expect("storage");
+        assert_eq!(storage.human("ephemeral-storage"), "1.97Ti");
+
+        let cpu: Quantity = "96105m".parse().expect("cpu");
+        assert_eq!(cpu.human("cpu"), "96105m");
+
+        let bandwidth: Quantity = "100G".parse().expect("bandwidth");
+        assert_eq!(bandwidth.human("bandwidth"), "100G");
     }
 }
