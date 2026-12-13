@@ -4,7 +4,6 @@ use k8s_openapi::api::core::v1::{Node, Pod};
 use k8s_openapi::api::resource::v1::{ResourceClaim, ResourceSlice};
 use kubectl_nodes::collect::Collected;
 use kubectl_nodes::model::{ClusterWide, Inventory};
-use kubectl_nodes::render::{structured, table};
 use serde::Deserialize;
 use serde_json as json;
 
@@ -52,32 +51,30 @@ fn compare(name: &str, actual: &str) {
 fn table_snapshots() {
     compare(
         "classic.table.txt",
-        &table::render(&load("classic"), &kubectl_nodes::cli::GroupBy::default()),
+        &load("classic").render_table(&kubectl_nodes::cli::GroupBy::default()),
     );
     compare(
         "dra.table.txt",
-        &table::render(&load("dra"), &kubectl_nodes::cli::GroupBy::default()),
+        &load("dra").render_table(&kubectl_nodes::cli::GroupBy::default()),
     );
     compare(
         "dra-name.table.txt",
-        &table::render(&load("dra"), &"name".parse().unwrap()),
+        &load("dra").render_table(&"name".parse().unwrap()),
     );
     compare(
         "faults.table.txt",
-        &table::render(&load("faults"), &kubectl_nodes::cli::GroupBy::default()),
+        &load("faults").render_table(&kubectl_nodes::cli::GroupBy::default()),
     );
     compare(
         "empty.table.txt",
-        &table::render(
-            &Inventory::new(vec![], ClusterWide::default(), vec![]),
-            &kubectl_nodes::cli::GroupBy::default(),
-        ),
+        &Inventory::new(vec![], ClusterWide::default(), vec![])
+            .render_table(&kubectl_nodes::cli::GroupBy::default()),
     );
 }
 
 #[test]
 fn structured_snapshots() {
     let dra = load("dra");
-    compare("dra.json", &structured::json(&dra).expect("json snapshot"));
-    compare("dra.yaml", &structured::yaml(&dra).expect("yaml snapshot"));
+    compare("dra.json", &dra.to_json().expect("json snapshot"));
+    compare("dra.yaml", &dra.to_yaml().expect("yaml snapshot"));
 }

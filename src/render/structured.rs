@@ -2,22 +2,24 @@
 
 use super::*;
 
-/// Serialize the inventory as pretty JSON with a trailing newline.
-pub fn json(inventory: &Inventory) -> Result<String> {
-    let mut text =
-        json::to_string_pretty(inventory).map_err(|error| Error::Render(error.to_string()))?;
-    text.push('\n');
-    Ok(text)
-}
-
-/// Serialize the inventory as YAML with a trailing newline.
-pub fn yaml(inventory: &Inventory) -> Result<String> {
-    let mut text =
-        serde_saphyr::to_string(inventory).map_err(|error| Error::Render(error.to_string()))?;
-    if !text.ends_with('\n') {
+impl Inventory {
+    /// Serialize the inventory as pretty JSON with a trailing newline.
+    pub fn to_json(&self) -> Result<String> {
+        let mut text =
+            json::to_string_pretty(self).map_err(|error| Error::Render(error.to_string()))?;
         text.push('\n');
+        Ok(text)
     }
-    Ok(text)
+
+    /// Serialize the inventory as YAML with a trailing newline.
+    pub fn to_yaml(&self) -> Result<String> {
+        let mut text =
+            serde_saphyr::to_string(self).map_err(|error| Error::Render(error.to_string()))?;
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        Ok(text)
+    }
 }
 
 #[cfg(test)]
@@ -45,7 +47,7 @@ mod tests {
     #[test]
     fn json_round_trips() {
         let inventory = minimal();
-        let text = json(&inventory).expect("json");
+        let text = inventory.to_json().expect("json");
         let parsed: Inventory = json::from_str(&text).expect("parse json");
         assert_eq!(parsed, inventory);
         assert!(text.contains("\"schemaVersion\""));
@@ -54,7 +56,7 @@ mod tests {
     #[test]
     fn yaml_round_trips() {
         let inventory = minimal();
-        let text = yaml(&inventory).expect("yaml");
+        let text = inventory.to_yaml().expect("yaml");
         let parsed: Inventory = serde_saphyr::from_str(&text).expect("parse yaml");
         assert_eq!(parsed, inventory);
         assert!(text.contains("schemaVersion"));

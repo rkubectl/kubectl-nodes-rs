@@ -21,26 +21,26 @@ impl cli::Args {
                 if inventory.nodes.is_empty() {
                     writeln!(stderr, "No nodes found.")?;
                 }
-                let text = table::render(inventory, &self.group_by);
-                write_stdout(stdout, &text)
+                let text = inventory.render_table(&self.group_by);
+                Self::write_stdout(stdout, &text)
             }
             cli::OutputFormat::Json => {
-                let text = structured::json(inventory)?;
-                write_stdout(stdout, &text)
+                let text = inventory.to_json()?;
+                Self::write_stdout(stdout, &text)
             }
             cli::OutputFormat::Yaml => {
-                let text = structured::yaml(inventory)?;
-                write_stdout(stdout, &text)
+                let text = inventory.to_yaml()?;
+                Self::write_stdout(stdout, &text)
             }
         }
     }
-}
 
-fn write_stdout(stdout: &mut dyn io::Write, text: &str) -> Result<()> {
-    match stdout.write_all(text.as_bytes()) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(error) => Err(error.into()),
+    fn write_stdout(stdout: &mut dyn io::Write, text: &str) -> Result<()> {
+        match stdout.write_all(text.as_bytes()) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
